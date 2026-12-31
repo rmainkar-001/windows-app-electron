@@ -1,0 +1,154 @@
+name: Release
+
+# develop -> development channel, main -> staging channel, tag vX.Y.Z -> stable channel
+on:
+  push:
+    branches: [develop, main]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_type == 'tag' && 'stable' || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_BUILD: 'true'
+  # Set the repository variable RELEASE_REPO (owner/name) to publish to a separate public repository.
+  RELEASE_REPO: ${{ vars.RELEASE_REPO || github.repository }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    environment: signing
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      channel: ${{ steps.version.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+
+      - name: Work out version and channel
+        id: version
+        shell: bash
+        run: |
+          base=$(node -p "require('./package.json').version")
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              if [ "$GITHUB_REF_NAME" != "v$base" ]; then
+                echo "::error::Tag $GITHUB_REF_NAME does not match version $base in package.json"; exit 1
+              fi
+              channel=stable; version=$base ;;
+            refs/heads/main) channel=staging; version="$base-staging.$GITHUB_RUN_NUMBER" ;;
+            *) channel=development; version="$base-dev.$GITHUB_RUN_NUMBER" ;;
+          esac
+          echo "Building $version for $channel"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          echo "UPDATE_CHANNEL=$channel" >> "$GITHUB_ENV"
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+      - name: Build, sign and check the installer
+        shell: pwsh
+        env:
+          # Configure one of these three methods, or none for unsigned builds. See docs/RELEASING.md.
+          WINDOWS_SIGN_COMMAND: ${{ secrets.WINDOWS_SIGN_COMMAND }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $signing = [bool]($env:WINDOWS_SIGN_COMMAND -or $env:AZURE_SIGNING_ACCOUNT -or $env:CSC_LINK)
+          $publisher = (Get-Content update.config.json -Raw | ConvertFrom-Json).publisherName
+          if ($signing -and -not $publisher) { throw 'Signing is configured, but publisherName in update.config.json is empty.' }
+          if ($publisher -and -not $signing) { throw 'publisherName is set, but no signing method is configured. Installed apps would refuse this build.' }
+          if ($signing) { $env:REQUIRE_SIGNING = 'true' }
+
+          npm run dist
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+          if ($signing) {
+            $files = @(Get-ChildItem release/*-setup.exe) + @(Get-ChildItem release/win-unpacked/*.exe)
+            foreach ($file in $files) {
+              $s = Get-AuthenticodeSignature -LiteralPath $file.FullName
+              $name = if ($s.SignerCertificate) { $s.SignerCertificate.GetNameInfo('SimpleName', $false) }
+              if ($s.Status -ne 'Valid' -or $name -cne $publisher) { throw "$($file.Name): signature $($s.Status), signed by '$name'" }
+              if (-not $s.TimeStamperCertificate) { throw "$($file.Name): no timestamp" }
+            }
+          } else {
+            Write-Output '::warning::This build is not code signed. Windows SmartScreen will warn people who install it.'
+          }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installer
+          path: release/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Add required reviewers to the "stable" environment to approve production releases.
+    environment: ${{ needs.build.outputs.channel }}
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      UPDATE_CHANNEL: ${{ needs.build.outputs.channel }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: installer, path: release }
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+
+      - name: Create and sign the update manifest
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          file=$(ls release/*-setup.exe)
+          # Start a line of RELEASE_NOTES.md with [mandatory] to mark the release as required.
+          mandatory=false; if grep -q '^\[mandatory\]' RELEASE_NOTES.md; then mandatory=true; fi
+          sed '/^\[mandatory\]/d' RELEASE_NOTES.md > notes.txt
+          node scripts/make-manifest.mjs --installer "$file" --version "$VERSION" --channel "$UPDATE_CHANNEL" \
+            --url "https://github.com/$RELEASE_REPO/releases/download/v$VERSION/$(basename "$file")" \
+            --notes-file notes.txt --mandatory "$mandatory" --out update-manifest.json
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+        run: |
+          flags=()
+          if [ "$UPDATE_CHANNEL" != stable ]; then flags+=(--prerelease); fi
+          if [ "$RELEASE_REPO" = "$GITHUB_REPOSITORY" ]; then flags+=(--target "$GITHUB_SHA"); fi
+          if gh release view "v$VERSION" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            # A re-run: installers that people may already have must never change under the same version.
+            echo "::error::Version $VERSION is already published. Increase the version in package.json."; exit 1
+          fi
+          gh release create "v$VERSION" release/*-setup.exe --repo "$RELEASE_REPO" --title "$VERSION" --notes-file notes.txt "${flags[@]}"
+
+          # The installer is online now, so installed apps may be told about it. This step comes last on purpose.
+          channel="channel-$UPDATE_CHANNEL"
+          if ! gh release view "$channel" --repo "$RELEASE_REPO" >/dev/null 2>&1; then
+            gh release create "$channel" --repo "$RELEASE_REPO" --prerelease --title "Update channel: $UPDATE_CHANNEL" \
+              --notes "Used by installed apps to find updates. Do not delete."
+          fi
+          gh release upload "$channel" update-manifest.json --repo "$RELEASE_REPO" --clobber

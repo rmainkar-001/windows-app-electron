@@ -1,0 +1,8 @@
+{
+  "appName": "MyWindowsApp",
+  "manifestUrl": "https://github.com/OWNER/REPO/releases/download/channel-{channel}/update-manifest.json",
+  "publisherName": "",
+  "publicKeys": {
+    "8d5740d58d85bfdc": "MCowBQYDK2VwAyEA2bf+vq/gRzLiQNiX7Il+Yaoi7G9ZaA+lwoLUZsdFmig="
+  }
+}
