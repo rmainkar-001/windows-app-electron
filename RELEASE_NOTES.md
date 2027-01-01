@@ -1,1 +1,1 @@
-The app is now a full restaurant system: billing with GST, online orders, stock, recipes, purchases, suppliers, staff, analysis, forecasts, questions about your data, daily reports and branches.
+The app now opens with three choices every time: your restaurant, sample data, or second billing counter. Ask understands "30 days sales" and "show 30 days data".

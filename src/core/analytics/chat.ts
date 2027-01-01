@@ -11,7 +11,7 @@ export interface Answer { text: string; table?: { head: string[]; rows: string[]
 interface Period { from: string; to: string; name: string }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
-const clean = (s: string) => ` ${s.toLowerCase().normalize('NFC').replace(/[^\p{L}\p{M}\p{N}%]+/gu, ' ').trim()} `;
+const clean = (s: string) => ` ${s.toLowerCase().normalize('NFC').replace(/[०-९]/g, (d) => String(d.charCodeAt(0) - 0x966)).replace(/[^\p{L}\p{M}\p{N}%]+/gu, ' ').trim()} `;
 const has = (t: string, ...words: string[]) => words.some((w) => t.includes(` ${w} `) || (w.endsWith('*') && t.includes(` ${w.slice(0, -1)}`)));
 const monthEnd = (y: number, m: number) => `${y}-${String(m + 1).padStart(2, '0')}-${String(new Date(y, m + 1, 0).getDate()).padStart(2, '0')}`;
 
@@ -20,9 +20,9 @@ export function findPeriod(t: string, today: string, fallback: 'today' | 'month'
   const d = toDate(today);
   const monday = addDays(today, -((d.getDay() + 6) % 7));
   const month = `${today.slice(0, 7)}-01`;
-  const lastN = /(?:last|past|previous) (\d{1,3}) (day|week|month)/.exec(t);
-  if (lastN) {
-    const n = Math.min(Number(lastN[1]) * { day: 1, week: 7, month: 30 }[lastN[2] as 'day' | 'week' | 'month'], 366);
+  const lastN = / (\d{1,3}) ?(day|din|divas|दिन|दिवस|week|month)/.exec(t);
+  if (lastN && Number(lastN[1]) > 0) {
+    const n = Math.min(Number(lastN[1]) * (lastN[2] === 'week' ? 7 : lastN[2] === 'month' ? 30 : 1), 366);
     return { from: addDays(today, -n + 1), to: today, name: `in the last ${n} days` };
   }
   if (t.includes(' day before yesterday ')) return { from: addDays(today, -2), to: addDays(today, -2), name: `on ${dayLabel(addDays(today, -2))}` };
@@ -172,9 +172,13 @@ export function answer(c: Ctx, question: string): Answer {
     return say(`${rupees(s.netSales)} from ${count(s.orders)} orders ${p.name}.`, { head: ['What stands out', 'Detail'], rows: list.slice(0, 5).map((i) => [i.title, i.detail]) });
   }
   if (has(t, 'order', 'orders', 'bill', 'bills', 'customer*', 'guest*')) return say(`${count(s.orders)} orders ${p.name}, worth ${rupees(s.netSales)} without GST.`);
-  if (has(t, 'sale', 'sales', 'sell', 'sold', 'revenue', 'turnover', 'income', 'vikri', 'bikri', 'विक्री', 'बिक्री')) {
+  // "Show 30 days data" or only "last month": a period without a subject means sales.
+  const period = findPeriod(t, c.day, 'today').name === findPeriod(t, c.day, 'month').name;
+  const rest = t.replace(/\d+/g, ' ').split(' ').filter((w) => w && !/^(show|give|see|want|me|i|the|of|for|in|on|my|our|all|full|data|report|reports|detail|details|last|past|previous|this|days?|weeks?|months?|today|yesterday|din|divas|दिन|दिवस|aaj|kal|आज|काल|कल|ka|ki|ke|cha|chi|che)$/.test(w));
+  if (has(t, 'sale', 'sales', 'sell', 'sold', 'revenue', 'turnover', 'income', 'vikri', 'bikri', 'विक्री', 'बिक्री') || (period && !rest.length)) {
     return say(`Sales ${p.name}: ${rupees(s.netSales)} from ${count(s.orders)} orders, without GST. The average bill was ${rupees(s.averageBill)}.`,
-      s.days > 1 && s.days <= 31 ? { head: ['Day', 'Orders', 'Sales'], rows: s.byDay.filter((d) => d.day <= c.day).map((d) => [dayLabel(d.day), count(d.orders), rupees(d.sales)]) } : undefined);
+      s.days > 31 ? { head: ['Week from', 'Orders', 'Sales'], rows: Array.from({ length: Math.ceil(s.byDay.length / 7) }, (_, i) => s.byDay.slice(i * 7, i * 7 + 7)).map((w) => [dayLabel(w[0]!.day), count(w.reduce((a, d) => a + d.orders, 0)), rupees(w.reduce((a, d) => a + d.sales, 0))]) }
+        : s.days > 1 ? { head: ['Day', 'Orders', 'Sales'], rows: s.byDay.filter((d) => d.day <= c.day).map((d) => [dayLabel(d.day), count(d.orders), rupees(d.sales)]) } : undefined);
   }
   return { understood: false, text: 'I cannot answer that yet. I can tell you about sales, profit, dishes, stock, purchases, wastage, staff, payments and forecasts. Try one of these:' };
 }

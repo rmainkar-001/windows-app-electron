@@ -41,23 +41,23 @@ function App() {
     const stopSync = startSync();
     void Promise.all([window.api.getStatus(), refreshDevice()]).then(async ([s, d]) => {
       setStatus(s);
-      if (d.user) set({ user: d.user });
       // A new version is kept only after its page works and the restaurant data answers.
       if (d.mode === 'main' || d.mode === 'demo') await ask(window.api.people());
       if (!reported) { reported = true; window.api.reportReady(); }
     }).catch(console.error);
     return () => { stop(); stopSync(); };
   }, []);
-  // Choosing sample data signs in by itself.
-  useEffect(() => { if (device?.user && !user) set({ user: device.user }); }, [device?.user?.id, device?.mode]);
-  const content = !device ? null : device.mode === 'unset' ? <Welcome /> : !user ? <SignIn key={device.mode} /> : <Shell key={`${device.mode}${user.id}`} status={status} />;
+  // The three choices come first at every start.
+  const [start, setStart] = useState<'choose' | 'connect' | 'done'>('choose');
+  const back = (connect: boolean) => { clearChat(); set({ user: null }); setStart(connect ? 'connect' : 'choose'); };
+  const content = !device ? null : start !== 'done' ? <Welcome key={start} connect={start === 'connect'} onDone={() => setStart('done')} /> : !user ? <SignIn key={device.mode} onBack={back} /> : <Shell key={`${device.mode}${user.id}`} status={status} onLeaveDemo={() => back(false)} />;
   // In the top layer, so that messages also show above an open dialog.
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => { const b = box.current!; if (b.matches(':popover-open')) b.hidePopover(); if (toasts.length) b.showPopover(); }, [toasts]);
   return <>{content}<div ref={box} popover="manual" className="toasts" role="status">{toasts.map((t) => <p key={t.id} className={t.bad ? 'bad' : ''}>{t.text}</p>)}</div></>;
 }
 
-function Shell({ status }: { status: UpdateStatus | null }) {
+function Shell({ status, onLeaveDemo }: { status: UpdateStatus | null; onLeaveDemo: () => void }) {
   const user = useStore((s) => s.user)!;
   const device = useStore((s) => s.device)!;
   const online = useStore((s) => s.online);
@@ -77,7 +77,7 @@ function Shell({ status }: { status: UpdateStatus | null }) {
         </div>
       </nav>
       <div className="content">
-        {device.mode === 'demo' && <p className="strip">Sample data. <button type="button" className="link" onClick={() => void attempt(async () => { await ask(window.api.leave()); set({ user: null }); await refreshDevice(); })}>Start my own restaurant</button></p>}
+        {device.mode === 'demo' && <p className="strip">Sample data. <button type="button" className="link" onClick={onLeaveDemo}>Open my own restaurant</button></p>}
         {!online && <p className="strip bad" role="alert">The main PC cannot be reached. Nothing can be saved until it is back.</p>}
         {device.backupProblem && user.role === 'owner' && <p className="strip bad" role="alert">{device.backupProblem}</p>}
         <div className="screen" key={at.n}><Guard>

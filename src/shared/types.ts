@@ -30,7 +30,7 @@ export interface DeviceSettings {
   printBill: boolean; printKitchen: boolean; backupFolder: string;
 }
 export interface DeviceInfo extends DeviceSettings {
-  mode: Mode; appName: string; share: boolean; address: string;
+  mode: Mode; hasData: boolean; appName: string; share: boolean; address: string;
   user: User | null; printers: { name: string; label: string }[];
   branchFolder: string; branchProblem: string | null;
   lastBackup: string | null; backupProblem: string | null; shareProblem: string | null;
@@ -53,7 +53,8 @@ export interface AppApi {
   setUp(setup: Setup): Promise<Result<{ user: User }>>;
   connect(address: string, code: string): Done;
   startDemo(): Done;
-  leave(): Done;
+  /** Uses the main PC that was connected before. */
+  startCounter(): Done;
   saveDevice(settings: DeviceSettings): Done;
   setSharing(on: boolean): Done;
   sharingDetails(): Done<{ addresses: string[]; code: string }>;

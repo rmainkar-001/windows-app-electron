@@ -14,8 +14,8 @@ import { isoDay } from '../shared/format';
 import type { DeviceSettings, Mode } from '../shared/types';
 import type { Logger } from '../updater/logger';
 
-interface Saved extends DeviceSettings { mode: Mode; share: boolean; address: string; code: string; branchId: string; branchFolder: string }
-const DEFAULTS: Saved = { mode: 'unset', share: false, address: '', code: '', branchId: '', branchFolder: '', receiptPrinter: '', kitchenPrinter: '', paper: 80, printBill: true, printKitchen: true, backupFolder: '' };
+interface Saved extends DeviceSettings { mode: Mode; share: boolean; address: string; code: string; branchId: string; branchFolder: string; counterCode: string }
+const DEFAULTS: Saved = { mode: 'unset', share: false, address: '', code: '', branchId: '', branchFolder: '', counterCode: '', receiptPrinter: '', kitchenPrinter: '', paper: 80, printBill: true, printKitchen: true, backupFolder: '' };
 const KEEP_BACKUPS = 30;
 
 /** What this PC is: the main PC with the data, a counter PC, or a look around with sample data. */
@@ -47,8 +47,8 @@ export class Host {
   }
   /** The connection code is a password, so Windows encrypts it for this user account. */
   #lock = (code: string) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(code).toString('base64')}` : `raw:${code}`);
-  #unlock(): string {
-    const [kind, value = ''] = [this.saved.code.slice(0, 4), this.saved.code.slice(4)];
+  #unlock(locked: string): string {
+    const [kind, value = ''] = [locked.slice(0, 4), locked.slice(4)];
     try { return kind === 'enc:' ? safeStorage.decryptString(Buffer.from(value, 'base64')) : value; } catch { return ''; }
   }
 
@@ -58,7 +58,7 @@ export class Host {
       this.service = new Service(this.#dataFile, (event, data) => this.log('error', event, data));
       if (!this.quiet) { this.dailyBackup(); await this.#share(); }
     } else if (this.saved.mode === 'demo') this.#openDemo();
-    else if (this.saved.mode === 'counter') this.#client = new LanClient(this.saved.address, DEFAULT_PORT, this.#unlock());
+    else if (this.saved.mode === 'counter') this.#client = new LanClient(this.saved.address, DEFAULT_PORT, this.#unlock(this.saved.counterCode));
   }
   stop(): void {
     this.#server?.closeAllConnections();
@@ -72,7 +72,7 @@ export class Host {
     if (!this.saved.share || !this.service) return;
     const service = this.service;
     try {
-      this.#server = await startLanServer({ port: DEFAULT_PORT, code: this.#unlock(), handle: (r) => service.handle(r) });
+      this.#server = await startLanServer({ port: DEFAULT_PORT, code: this.#unlock(this.saved.code), handle: (r) => service.handle(r) });
     } catch (e) {
       this.log('error', 'share.failed', { error: String(e) });
       this.shareProblem = 'Other PCs cannot connect, because another program uses the same network port. Restart this PC.';
@@ -108,9 +108,24 @@ export class Host {
     if (this.saved.mode === 'main' && current?.role !== 'owner') throw new AppError('FORBIDDEN', 'Only the owner can do this.');
   }
 
-  async startMain(): Promise<void> { this.#mustBeFree(); this.save({ mode: 'main' }); await this.start(); }
-  async startDemo(): Promise<void> { this.#mustBeFree(); this.save({ mode: 'demo' }); await this.start(); }
-  #mustBeFree(): void { if (this.saved.mode === 'main' || this.saved.mode === 'counter') throw new AppError('CONFLICT', 'This PC is already set up.'); }
+  get hasData(): boolean { return existsSync(this.#dataFile); }
+  /**
+   * The three choices shown at every start. They work only while nobody is signed in to the real
+   * restaurant. Each one keeps its own data and settings, so changing between them loses nothing.
+   */
+  async #use(mode: Mode): Promise<void> {
+    this.#mustBeFree();
+    if (this.saved.mode === mode && (this.service || this.#client)) return; // already running, other counters stay connected
+    this.save({ mode });
+    await this.start();
+  }
+  #mustBeFree(): void { if (this.saved.mode !== 'demo' && this.user) throw new AppError('CONFLICT', 'Sign out first.'); }
+  startMain = (): Promise<void> => this.#use('main');
+  startDemo = (): Promise<void> => this.#use('demo');
+  async startCounter(): Promise<void> {
+    if (!this.saved.address || !this.saved.counterCode) throw new AppError('CONFLICT', 'Enter the address and code first.');
+    await this.#use('counter');
+  }
   async connect(address: string, typed: string): Promise<void> {
     this.#mustBeFree();
     const code = readCode(typed);
@@ -120,13 +135,8 @@ export class Host {
     const reply = await client.call({ token: null, method: 'auth.people', params: {}, requestId: randomUUID(), protocol: PROTOCOL });
     client.close();
     if (!reply.ok) throw new AppError('OFFLINE', reply.code === 'OFFLINE' ? 'No connection. Check the address and the code, that the app is open on the main PC, and that Windows Firewall there allows this app on private networks.' : reply.message);
-    this.save({ mode: 'counter', address, code: this.#lock(code) });
+    this.save({ mode: 'counter', address, counterCode: this.#lock(code) });
     await this.start();
-  }
-  async leave(): Promise<void> {
-    this.requireOwner();
-    this.stop();
-    this.save({ mode: 'unset', share: false, address: '', code: '' }); // the data file stays on the PC
   }
   async setSharing(on: boolean): Promise<void> {
     this.requireOwner();
@@ -140,7 +150,7 @@ export class Host {
   }
   sharingDetails(): { addresses: string[]; code: string } {
     this.requireOwner();
-    return { addresses: localAddresses(), code: showCode(this.#unlock()) };
+    return { addresses: localAddresses(), code: showCode(this.#unlock(this.saved.code)) };
   }
 
   #ownSummary(): BranchSummary | null {

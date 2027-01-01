@@ -1,15 +1,16 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import type { Setup, User } from '../../shared/types';
-import { ask, attempt, refreshDevice, set, useBusy, useStore } from '../api';
+import { ask, refreshDevice, set, useBusy, useStore } from '../api';
 import { Button, Field, Select } from '../ui';
 
-/** First start: choose what this PC is for. */
-export function Welcome() {
-  const [step, setStep] = useState<'choose' | 'connect'>('choose');
-  const [address, setAddress] = useState('');
+/** Shown at every start: what should this PC open? */
+export function Welcome({ connect, onDone }: { connect: boolean; onDone: () => void }) {
+  const device = useStore((s) => s.device)!;
+  const [step, setStep] = useState<'choose' | 'connect'>(connect ? 'connect' : 'choose');
+  const [address, setAddress] = useState(device.address);
   const [code, setCode] = useState('');
   const [busy, run] = useBusy();
-  const go = (action: () => Promise<unknown>) => run(async () => { await action(); await refreshDevice(); });
+  const go = (action: () => Promise<unknown>) => run(async () => { await action(); const d = await refreshDevice(); set({ user: d.user, online: true }); onDone(); });
   if (step === 'connect') {
     return (
       <Centre title="Connect to the main PC" text="On the main PC, open Settings, then Counter PCs. It shows the address and the code.">
@@ -22,11 +23,11 @@ export function Welcome() {
     );
   }
   return (
-    <Centre title="Set up this PC" text="Your data stays on your own PC. Billing works without internet.">
+    <Centre title="What do you want to open?" text="Each choice keeps its own data. You can change whenever you open the app.">
       <div className="choices">
-        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>Start my restaurant</strong><span>This PC keeps the bills, stock and staff data.</span></button>
-        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo()))}><strong>Look around with sample data</strong><span>A sample restaurant with 90 days of sales. You can start your own later.</span></button>
-        <button type="button" disabled={busy} onClick={() => setStep('connect')}><strong>Use as a second billing counter</strong><span>Works on the data of the main PC in the same restaurant.</span></button>
+        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>{device.hasData ? 'Open my restaurant' : 'Start my restaurant'}</strong><span>{device.hasData ? 'Your real bills, stock and staff. Sign in with your PIN.' : 'This PC keeps your bills, stock and staff data.'}</span></button>
+        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo()))}><strong>Look around with sample data</strong><span>A sample restaurant with 90 days of sales. Your own data is not touched.{device.share ? ' Other counters lose their connection until you open your restaurant again.' : ''}</span></button>
+        <button type="button" disabled={busy} onClick={() => (device.address ? void go(() => ask(window.api.startCounter())) : setStep('connect'))}><strong>Use as a second billing counter</strong><span>{device.address ? `Connects to the main PC at ${device.address}.` : 'Works on the data of the main PC in the same restaurant.'}</span></button>
       </div>
     </Centre>
   );
@@ -35,19 +36,18 @@ const Centre = ({ title, text, children }: { title: string; text?: string; child
   <main className="centre"><div className="card"><h1>{title}</h1>{text && <p className="muted">{text}</p>}{children}</div></main>;
 
 /** Setup for a new restaurant, and sign-in for everyone afterwards. */
-export function SignIn() {
+export function SignIn({ onBack }: { onBack: (connect: boolean) => void }) {
   const [info, setInfo] = useState<{ needsSetup: boolean; restaurant: string; people: User[] } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const mode = useStore((s) => s.device?.mode);
   const load = () => { setProblem(null); ask(window.api.people()).then(setInfo, (e: Error) => setProblem(e.message)); };
   useEffect(load, []);
-  const back = async () => { if (await attempt(() => ask(window.api.leave()))) await refreshDevice(); };
-  if (problem) return <Centre title="No connection" text={problem}><div className="actions"><Button kind="main" onClick={load}>Try again</Button>{mode === 'counter' && <Button onClick={() => void back()}>Set up this PC again</Button>}</div></Centre>;
+  if (problem) return <Centre title="No connection" text={problem}><div className="actions"><Button kind="main" onClick={load}>Try again</Button>{mode === 'counter' && <Button onClick={() => onBack(true)}>Enter a new address or code</Button>}<Button onClick={() => onBack(false)}>Other choices</Button></div></Centre>;
   if (!info) return <Centre title="Opening…">{null}</Centre>;
-  return info.needsSetup ? <NewRestaurant /> : <Login restaurant={info.restaurant} people={info.people} />;
+  return info.needsSetup ? <NewRestaurant onBack={() => onBack(false)} /> : <Login restaurant={info.restaurant} people={info.people} onBack={() => onBack(false)} />;
 }
 
-function NewRestaurant() {
+function NewRestaurant({ onBack }: { onBack: () => void }) {
   const [f, setF] = useState({ restaurantName: '', ownerName: '', pin: '', again: '', gstScheme: 'unregistered' as Setup['gstScheme'], gstin: '', tables: '8' });
   const [busy, run] = useBusy();
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -75,13 +75,13 @@ function NewRestaurant() {
         <Field label="Your PIN" type="password" inputMode="numeric" pattern="\d{4,8}" title="4 to 8 numbers" value={f.pin} onChange={on('pin')} required hint="4 to 8 numbers. Write it down safely: it cannot be recovered." />
         <Field label="PIN again" type="password" inputMode="numeric" value={f.again} onChange={on('again')} required />
         {wrong && <p className="wide error" role="alert">{wrong}</p>}
-        <div className="wide actions"><Button kind="main" type="submit" disabled={busy}>Start</Button></div>
+        <div className="wide actions"><Button onClick={onBack}>Back</Button><Button kind="main" type="submit" disabled={busy}>Start</Button></div>
       </form>
     </Centre>
   );
 }
 
-function Login({ restaurant, people }: { restaurant: string; people: User[] }) {
+function Login({ restaurant, people, onBack }: { restaurant: string; people: User[]; onBack: () => void }) {
   const [who, setWho] = useState<User | null>(people.length === 1 ? people[0]! : null);
   const [pin, setPin] = useState('');
   const [busy, run] = useBusy();
@@ -99,6 +99,7 @@ function Login({ restaurant, people }: { restaurant: string; people: User[] }) {
           {people.length > 1 && <Button kind="quiet" onClick={() => { setWho(null); setPin(''); }}>Someone else</Button>}
         </form>
       ) : <div className="people">{people.map((p) => <Button key={p.id} onClick={() => setWho(p)}>{p.name}</Button>)}</div>}
+      <Button kind="quiet" onClick={onBack}>← Other choices</Button>
     </Centre>
   );
 }

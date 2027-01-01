@@ -88,6 +88,18 @@ describe('questions', () => {
     expect(api('chat.ask', { text: 'how much paneer is left' }).text).toMatch(/^Paneer: /);
     expect(api('chat.ask', { text: 'cheapest supplier for paneer' }).text).toContain('cheapest');
   });
+  it('takes the number of days from the question, with or without "last"', () => {
+    const full = api('chat.ask', { text: 'Sales in the last 30 days' });
+    expect(full.table!.rows).toHaveLength(30);
+    for (const text of ['show 30 day data', '30 days sales', 'sales 30 days', 'last 30 days', '30 day', '30 din ki bikri', '३० दिवस', 'ask 30 days sales']) {
+      expect(api('chat.ask', { text }), text).toEqual(full);
+    }
+    expect(api('chat.ask', { text: '90 days sales' }).table!.rows).toHaveLength(13);
+    expect(api('chat.ask', { text: 'profit 30 days' }).text).toContain('in the last 30 days');
+    expect(api('chat.ask', { text: 'sales next 7 days' }).text).toContain('in the next 7 days');
+    expect(api('chat.ask', { text: 'who won the match 3 days ago' }).text).not.toContain('Sales');
+    expect(api('chat.ask', { text: 'cricket match yesterday' }).understood).toBe(false);
+  });
   it('reads periods', () => {
     const p = (t: string) => { const r = findPeriod(` ${t} `, '2026-12-31', 'today'); return [r.from, r.to]; };
     expect(p('last week')).toEqual(['2026-12-21', '2026-12-27']);

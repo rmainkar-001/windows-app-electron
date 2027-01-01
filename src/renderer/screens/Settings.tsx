@@ -2,7 +2,7 @@ import { type FormEvent, useEffect, useState } from 'react';
 import { dayLabel, hourLabel, isoDay, time } from '../../shared/format';
 import type { DeviceSettings, ResultOf, UpdateStatus } from '../../shared/types';
 import { ask, attempt, call, number, refreshDevice, set, toast, useBusy, useQuery, useStore, useUser } from '../api';
-import { Button, Check, Confirm, Field, Loading, Page, Panel, Select, Table, Tabs } from '../ui';
+import { Button, Check, Field, Loading, Page, Panel, Select, Table, Tabs } from '../ui';
 
 const ALL = { restaurant: 'Restaurant', tables: 'Tables', pc: 'Printers', counters: 'Counter PCs', backup: 'Backup', updates: 'Updates', activity: 'Activity' };
 type Tab = keyof typeof ALL;
@@ -93,14 +93,10 @@ function Backup() {
 }
 
 function Updates({ s }: { s: UpdateStatus | null }) {
-  const d = useStore((x) => x.device)!;
-  const [leave, setLeave] = useState(false);
   if (!s) return <Loading error={null} />;
   const text = { disabled: s.message ?? 'Updates are off.', idle: 'The app looks for updates by itself.', checking: 'Looking for updates…', 'up-to-date': 'You have the latest version.', offline: 'No internet. The app tries again later.', downloading: `Downloading version ${s.latestVersion}, ${Math.round((s.progress ?? 0) * 100)}%`, ready: `Version ${s.latestVersion} is ready. It installs when you close the app.`, installing: 'Preparing the update. The app will restart.', error: 'The update did not work. Your version still works.' }[s.state];
-  return <><Panel title={`Version ${s.currentVersion}`}><p role="status">{text}</p>{s.message && s.state !== 'disabled' && <p className="muted">{s.message}</p>}{s.rolledBackFrom && <p className="error">Version {s.rolledBackFrom} did not work here, so {s.currentVersion} was put back.</p>}{s.releaseNotes && <p className="notes">{s.releaseNotes}</p>}
-    <div className="actions">{s.state === 'ready' && <Button kind="main" onClick={() => void window.api.installUpdate()}>Restart and update</Button>}<Button disabled={['checking', 'downloading', 'installing', 'disabled'].includes(s.state)} onClick={() => void window.api.checkForUpdates()}>Check for updates</Button><Button kind="quiet" onClick={() => void window.api.openLogs()}>Open log folder</Button></div></Panel>
-    {d.mode !== 'main' && <Panel title="Use this PC differently"><p>{d.mode === 'demo' ? 'Leave the sample data and set up your own restaurant.' : 'Disconnect from the main PC.'}</p><Button onClick={() => setLeave(true)}>{d.mode === 'demo' ? 'Leave sample data' : 'Disconnect'}</Button></Panel>}
-    {leave && <Confirm title="Set up this PC again?" text={d.mode === 'demo' ? 'The sample bills are not kept.' : 'The data stays on the main PC.'} action="Continue" onClose={() => setLeave(false)} onYes={() => attempt(async () => { await ask(window.api.leave()); set({ user: null }); await refreshDevice(); })} />}</>;
+  return <Panel title={`Version ${s.currentVersion}`}><p role="status">{text}</p>{s.message && s.state !== 'disabled' && <p className="muted">{s.message}</p>}{s.rolledBackFrom && <p className="error">Version {s.rolledBackFrom} did not work here, so {s.currentVersion} was put back.</p>}{s.releaseNotes && <p className="notes">{s.releaseNotes}</p>}
+    <div className="actions">{s.state === 'ready' && <Button kind="main" onClick={() => void window.api.installUpdate()}>Restart and update</Button>}<Button disabled={['checking', 'downloading', 'installing', 'disabled'].includes(s.state)} onClick={() => void window.api.checkForUpdates()}>Check for updates</Button><Button kind="quiet" onClick={() => void window.api.openLogs()}>Open log folder</Button></div></Panel>;
 }
 
 function Activity() {

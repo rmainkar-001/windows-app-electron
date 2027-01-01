@@ -8,7 +8,7 @@ const api: AppApi = {
   sync: ask('api:sync'), people: ask('api:people'), logout: ask('api:logout'),
   login: (staffId, pin) => ipcRenderer.invoke('api:login', { staffId, pin }),
 
-  device: ask('device:get'), startMain: ask('device:main'), startDemo: ask('device:demo'), leave: ask('device:leave'),
+  device: ask('device:get'), startMain: ask('device:main'), startDemo: ask('device:demo'), startCounter: ask('device:counter'),
   setUp: ask('device:setup'), saveDevice: ask('device:save'), setSharing: ask('device:share'), sharingDetails: ask('device:sharing'),
   connect: (address, code) => ipcRenderer.invoke('device:connect', { address, code }),
 

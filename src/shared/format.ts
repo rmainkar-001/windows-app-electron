@@ -44,4 +44,4 @@ export type PayMethod = keyof typeof METHODS;
 export const EXPENSE_CATEGORIES = ['Rent', 'Salaries', 'Electricity', 'Gas', 'Water', 'Repairs', 'Packaging', 'Marketing', 'Licences and fees', 'Other'] as const;
 export const WASTE_REASONS = ['Spoiled', 'Expired', 'Spilled or burnt', 'Returned by guest', 'Other'] as const;
 /** Questions the chat can answer, offered as a starting point. */
-export const EXAMPLES = ['How much did we sell yesterday?', 'What was our profit last month?', 'Which dishes sell best?', 'What should I buy today?', 'How much will we sell tomorrow?', 'Which dishes make the least money?', 'What might go to waste?', 'How much came from Swiggy this month?', 'How are we doing this week?'];
+export const EXAMPLES = ['How much did we sell yesterday?', 'Show the last 30 days', 'What was our profit last month?', 'Which dishes sell best?', 'What should I buy today?', 'How much will we sell tomorrow?', 'Which dishes make the least money?', 'What might go to waste?', 'How much came from Swiggy this month?', 'How are we doing this week?'];

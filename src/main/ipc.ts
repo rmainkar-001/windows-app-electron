@@ -38,15 +38,15 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
   handle('api:logout', () => host.call('auth.logout', {}));
 
   handle('device:get', async (): Promise<DeviceInfo> => {
-    const { code: _secret, branchId: _id, ...saved } = host.saved;
+    const { code: _secret, counterCode: _secret2, branchId: _id, ...saved } = host.saved;
     const printers = await window.webContents.getPrintersAsync().catch(() => []);
-    return { ...saved, appName: app.getName(), user: host.user, lastBackup: host.lastBackup, backupProblem: host.backupProblem, branchProblem: host.branchProblem, shareProblem: host.shareProblem, printers: printers.map((p) => ({ name: p.name, label: p.displayName || p.name })) };
+    return { ...saved, hasData: host.hasData, appName: app.getName(), user: host.user, lastBackup: host.lastBackup, backupProblem: host.backupProblem, branchProblem: host.branchProblem, shareProblem: host.shareProblem, printers: printers.map((p) => ({ name: p.name, label: p.displayName || p.name })) };
   });
   act('device:main', () => host.startMain(), 'The data file could not be created. Check that the disk is not full.');
   handle('device:setup', (v) => host.call('setup.create', v));
   act('device:demo', () => host.startDemo(), 'The sample data could not be created. Check that the disk is not full.');
   act('device:connect', (v) => { const p = obj({ address: str(100, 1), code: str(60, 1) })(v, 'request'); return host.connect(p.address, p.code); }, 'The connection could not be made.');
-  act('device:leave', () => host.leave(), 'This PC could not be reset.');
+  act('device:counter', () => host.startCounter(), 'The connection could not be made.');
   act('device:save', (v) => {
     const p = obj({ receiptPrinter: str(200), kitchenPrinter: str(200), paper: (x) => (x === 58 ? 58 as const : 80 as const), printBill: bool, printKitchen: bool, backupFolder: str(500) })(v, 'request');
     // A folder is only accepted from the Windows folder window, never from the page.

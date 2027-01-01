@@ -67,7 +67,7 @@ let second;
 try {
   console.log('A new restaurant, from the first start');
   app = await open('main');
-  await app.text('Set up this PC'); await app.shot('01-welcome');
+  await app.text('What do you want to open?'); await app.shot('01-welcome');
   await app.click('Start my restaurant');
   await app.fill('Restaurant name', 'Test Kitchen'); await app.fill('GST', 'Registered, charges'); await app.fill('GSTIN', '27ABCDE1234F1Z5');
   await app.fill('Number of tables', '6'); await app.fill('Your name', 'Asha'); await app.fill('Your PIN', '2468'); await app.fill('PIN again', '2468');
@@ -89,7 +89,7 @@ try {
   check(readdirSync(join(work, 'main', 'backups')).length === 1, 'backup file made');
   check(!app.problems.length, `no errors in the page ${app.problems.join('\n')}`);
   await app.close();
-  app = await open('main'); await app.text('Test Kitchen'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Bills and orders'); await app.text('₹819.00'); check(true, 'data is still there after a restart');
+  app = await open('main'); await app.click('Open my restaurant'); await app.text('Test Kitchen'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Bills and orders'); await app.text('₹819.00'); check(true, 'data is still there after a restart');
 
   console.log('A second billing counter');
   await app.click('Settings'); await app.click('Counter PCs'); await app.click('Turn on'); await app.until('code', `/^.{4}-/.test(document.querySelector('.code')?.innerText ?? '')`);
@@ -100,6 +100,7 @@ try {
   await second.click('Billing'); await second.click('2'); await second.click('Paneer Tikka'); await second.text('₹273.00');
   await app.click('Billing'); await app.text('₹273.00'); check(true, 'an order on the counter shows on the main PC');
   check(!second.problems.length, `no errors on the counter ${second.problems.join('\n')}`);
+  await second.close(); second = await open('counter', 38932); await second.click('Use as a second'); await second.text('Enter the PIN of Asha'); check(true, 'the counter connects again without typing the code');
   await second.close(); second = undefined; await app.close();
 
   console.log('Two branches sharing a folder');
@@ -110,10 +111,14 @@ try {
   const now = new Date(Date.now() - 4 * 3_600_000);
   const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   writeFileSync(join(shared, `branch-${id(2)}.json`), JSON.stringify({ version: 1, id: id(2), restaurant: 'Test Kitchen', branch: 'Second branch', updatedAt: Date.now(), lowStock: 0, days: [{ day, sales: 123400, orders: 3, foodCost: 30000, waste: 0, stockDifference: 0, commission: 0, expenses: 0, profit: 93400 }] }));
-  app = await open('main'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Branches'); await app.text('Second branch'); await app.text('₹1,234'); check(true, 'the other branch is in the table');
+  app = await open('main'); await app.click('Open my restaurant'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Branches'); await app.text('Second branch'); await app.text('₹1,234'); check(true, 'the other branch is in the table');
   for (let i = 0; i < 90 && !readdirSync(shared).includes(`branch-${id(1)}.json`); i++) await sleep(1000);
   const mine = JSON.parse(readFileSync(join(shared, `branch-${id(1)}.json`), 'utf8'));
   check(mine.days.at(-1).sales === 104000, 'this branch saved its own sales in the folder (₹1,040)');
+  app = app && await (async () => { await app.close(); return open('main'); })();
+  await app.text('Open my restaurant'); await app.text('Look around with sample data'); await app.text('Use as a second billing counter'); await app.shot('03-choices'); check(true, 'the three choices show at every start');
+  await app.click('Look around with sample data'); await app.text('Sales in the last 14 days'); await app.click('Open my own restaurant'); await app.click('Open my restaurant'); await app.text('Test Kitchen'); await app.click('← Other choices'); await app.click('Open my restaurant');
+  await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Bills and orders'); await app.click('7 days'); await app.text('₹819.00'); check(true, 'sample data opens and closes, own data is kept');
   await app.close();
 
   console.log('Every screen, with sample data');
