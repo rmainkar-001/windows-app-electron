@@ -1,6 +1,20 @@
 # Changelog
 
-## Not released yet: returns and cash drawers
+## Not released yet: customers and udhaar
+
+**New**
+- Customers with phone, group, GSTIN, limit, special prices and history.
+- Udhaar: full or partial, with due date and limit. Receipts for payments, also by bank transfer.
+- Account and statement for each customer: PDF, print and Excel.
+- Overdue list, reminders, and udhaar on the Today screen, in reports and in Ask.
+
+**Changed**
+- A return of a bill that is not fully paid lowers the udhaar first.
+- The letters RC cannot be used as a bill prefix.
+- The second counter and the main PC must both have this version.
+- New database layout (migration 4). It only adds, and a copy is made first.
+
+## Returns and cash drawers
 
 **New**
 - Return items from a paid bill, with a credit note, exact refund and damaged goods.

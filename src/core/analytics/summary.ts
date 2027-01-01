@@ -7,6 +7,8 @@ export interface Summary {
   foodCost: number; waste: number; stockDifference: number; commission: number; expenses: number; profit: number;
   /** Goods returned in this period, also for older bills. Already taken off sales, GST, cost and profit. Missing in reports saved by older versions. */
   returns?: { count: number; total: number };
+  /** Udhaar given with the bills of this period, and money received for older udhaar. Sales count when sold, not when paid. */
+  credit?: { given: number; collected: number };
   unpaid: { count: number; total: number }; cancelled: { count: number; total: number };
   /** Sales of dishes without a recipe. Their ingredient cost is unknown, so profit looks too high. */
   salesWithoutRecipe: number;
@@ -55,12 +57,14 @@ export function summarise(c: Ctx, from: string, to: string): Summary {
     from, to, days, orders: t.orders, netSales, gst: t.gst - r.gst, collected: t.total - r.total, averageBill: t.orders ? Math.round(t.sales / t.orders) : 0, discount: t.discount,
     foodCost, waste, stockDifference, commission: t.commission, expenses, profit: netSales - foodCost - waste - stockDifference - t.commission - expenses,
     returns: { count: r.count, total: r.total },
+    credit: { given: db.value(`SELECT SUM(credit) FROM orders WHERE ${DONE}`, from, to), collected: db.value('SELECT SUM(amount) FROM collections WHERE day BETWEEN ? AND ?', from, to) },
     unpaid: group('billed'), cancelled: group('void'),
     salesWithoutRecipe: db.value(`SELECT SUM(l.taxable) FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id WHERE ${DONE_O}
       AND (NOT EXISTS (SELECT 1 FROM recipes r WHERE r.item_id = l.item_id) OR (i.kind = 'product' AND l.cost = 0))`, from, to),
     byChannel: [...channels.values()].sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel)),
     byMethod: db.all(`SELECT method, SUM(amount) AS amount FROM (SELECT p.method, p.amount FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.status IN ('paid','void') AND p.day BETWEEN ? AND ?
-      UNION ALL SELECT method, -amount FROM refunds WHERE day BETWEEN ? AND ?) GROUP BY method HAVING SUM(amount) <> 0 ORDER BY amount DESC`, from, to, from, to),
+      UNION ALL SELECT method, -amount FROM refunds WHERE method <> 'account' AND day BETWEEN ? AND ?
+      UNION ALL SELECT method, amount FROM collections WHERE day BETWEEN ? AND ?) GROUP BY method HAVING SUM(amount) <> 0 ORDER BY amount DESC`, from, to, from, to, from, to),
     byCategory: db.all(`SELECT k.name, SUM(l.sales) AS sales FROM (${lines}) l JOIN items i ON i.id = l.item_id JOIN categories k ON k.id = i.category_id GROUP BY k.id ORDER BY sales DESC`, from, to, from, to),
     byItem: db.all(`SELECT i.id, i.name, SUM(l.qty) AS qty, SUM(l.sales) AS sales, SUM(l.cost) AS cost FROM (${lines}) l JOIN items i ON i.id = l.item_id GROUP BY i.id ORDER BY sales DESC`, from, to, from, to),
     byDay: Array.from({ length: Math.min(days, 400) }, (_, i) => perDay.get(addDays(from, i)) ?? { day: addDays(from, i), sales: 0, orders: 0 }),

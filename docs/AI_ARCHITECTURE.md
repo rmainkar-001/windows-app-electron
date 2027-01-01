@@ -28,7 +28,7 @@ There is **no language model** in the app. Analysis is arithmetic and statistics
 | Products that do not move | Partly: lowest earners |
 | Stock of one product | See **Stock** |
 | Best branch | See **Branches** |
-| Unpaid invoices of customers | No, customer credit is not built |
+| Who owes money, and how much is overdue | Yes |
 
 ## If a language model is added later
 

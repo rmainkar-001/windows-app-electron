@@ -62,6 +62,9 @@ export interface AppApi {
 
   printBill(orderId: number): Done;
   printReturn(returnId: number): Done;
+  printReceipt(receiptId: number): Done;
+  saveStatement(p: ParamsOf<'credit.ledger'>): Done<string | null>;
+  printStatement(p: ParamsOf<'credit.ledger'>): Done;
   printKitchen(ticket: ResultOf<'orders.sendToKitchen'>): Done;
   saveReport(day: string): Done<string | null>;
   saveFile(name: string, text: string): Done<string | null>;

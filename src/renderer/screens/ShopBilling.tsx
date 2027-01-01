@@ -64,8 +64,8 @@ export function ShopBilling() {
     if (l) current.current = await call('orders.setLine', { orderId: id.current!, lineId, qty: Math.max(0, l.qty + by), note: l.note });
   });
   const printBill = (billId: number) => attempt(() => ask(window.api.printBill(billId)));
-  const bill = (payments: ParamsOf<'orders.bill'>['payments']) => attempt(async () => {
-    const b = await call('orders.bill', { orderId: id.current!, payments });
+  const bill = (payments: ParamsOf<'orders.bill'>['payments'], terms: ParamsOf<'orders.bill'>['terms'] = null) => attempt(async () => {
+    const b = await call('orders.bill', { orderId: id.current!, payments, terms });
     setLast({ id: b.id, no: b.bill_no!, total: b.total });
     open(null);
     if (device.printBill && device.receiptPrinter) void printBill(b.id);
@@ -121,7 +121,7 @@ export function ShopBilling() {
         </div>
       </section>
 
-      {dialog === 'pay' && o && <Pay total={o.total} onClose={() => setDialog(null)} onPay={bill} />}
+      {dialog === 'pay' && o && <Pay o={o} onClose={() => setDialog(null)} onPay={bill} />}
       {dialog === 'details' && o && <Details o={o} onClose={() => setDialog(null)} />}
       {dialog === 'discount' && o && <Discount o={o} manager={manager} onClose={() => setDialog(null)} />}
       {dialog === 'discard' && o && <Confirm title="Cancel this bill?" text="Nothing is sold, and the products stay in stock." action="Cancel bill" onClose={() => setDialog(null)} onYes={() => attempt(async () => { await queue.current; await call('orders.discard', { orderId: o.id }); open(null); })} />}

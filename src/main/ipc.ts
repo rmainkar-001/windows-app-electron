@@ -10,9 +10,10 @@ import type { DeviceInfo } from '../shared/types';
 import type { Logger } from '../updater/logger';
 import { isShopOnly, shopWords } from '../shared/business';
 import type { ReturnView } from '../core/modules/returns';
-import { billHtml, returnHtml, dailyHtml, kitchenHtml } from './documents';
+import type { Receipt } from '../core/modules/credit';
+import { billHtml, receiptHtml, returnHtml, statementHtml, dailyHtml, kitchenHtml } from './documents';
 import type { Host } from './host';
-import { printSlip, toPdf } from './printing';
+import { printPage, printSlip, toPdf } from './printing';
 
 interface Deps { host: Host; handle: (channel: string, action: (value: unknown) => unknown) => void; window: BrowserWindow; log: Logger; quiet: boolean }
 
@@ -66,6 +67,10 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
     const r = await get<ReturnView>('returns.get', { returnId: id(v, 'return') });
     await printSlip(returnHtml(r, await get<Settings>('settings.get', {}), host.saved.paper), host.saved.paper, host.saved.receiptPrinter);
   }, noPrinter);
+  act('print:receipt', async (v) => {
+    const r = await get<Receipt>('credit.receipt', { receiptId: id(v, 'receipt') });
+    await printSlip(receiptHtml(r, await get<Settings>('settings.get', {}), host.saved.paper), host.saved.paper, host.saved.receiptPrinter);
+  }, noPrinter);
   act('print:kitchen', async (v) => {
     const t = v as ResultOf<'orders.sendToKitchen'>;
     await printSlip(kitchenHtml(t, host.saved.paper), host.saved.paper, host.saved.kitchenPrinter || host.saved.receiptPrinter);
@@ -78,6 +83,9 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
   };
   const label = async () => (isShopOnly((await get<Settings>('settings.get', {})).modules) ? shopWords : (x: string) => x);
   act('report:save', async (v) => save(`Daily report ${day(v, 'day')}.pdf`, await toPdf(dailyHtml(await get<DailyReport>('reports.day', { day: v }), await label(), (x) => x)), { name: 'PDF', extensions: ['pdf'] }), 'The report could not be saved.');
+  const statement = async (v: unknown) => { const l = await get<ResultOf<'credit.ledger'>>('credit.ledger', v); return { l, html: statementHtml(l, await get<Settings>('settings.get', {})) }; };
+  act('statement:save', async (v) => { const { l, html } = await statement(v); return save(`Statement ${l.customer.name} ${l.to}.pdf`, await toPdf(html), { name: 'PDF', extensions: ['pdf'] }); }, 'The statement could not be saved.');
+  act('statement:print', async (v) => printPage((await statement(v)).html), 'Printing did not work. Check the printer, or save the statement as PDF.');
   act('file:save', (v) => { const p = obj({ name: str(120, 1), text: str(20_000_000) })(v, 'request'); return save(p.name, `\ufeff${p.text}\n`, { name: 'Excel (CSV)', extensions: ['csv'] }); }, 'The file could not be saved. If it is open in Excel, close it and try again.');
 
   act('backup:folder', async () => {

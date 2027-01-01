@@ -1,6 +1,6 @@
 # Roadmap
 
-**The app is not ready for production as a universal ERP.** Steps 1 and 2 are done, except item discount and coupons. Each step is built, tested and released alone, and the restaurant tests must pass every time.
+**The app is not ready for production as a universal ERP.** Steps 1, 2 and the customer part of step 4 are done. Each step is built, tested and released alone, and the restaurant tests must pass every time.
 
 | Step | What | For whom |
 | --- | --- | --- |
@@ -8,7 +8,8 @@
 | **2. Done** | Returns, refunds, credit notes, cash drawers | All |
 | 2b | Discount on one item, coupons, exchange in one step | All |
 | 3 | Batches with expiry, serial numbers and IMEI, sizes and colours, return to supplier | Supermarket, mobile, electronics, clothing |
-| 4 | Customer records, credit (udhaar) and payments, supplier dues, price lists, packs, IGST | Grocery, hardware, wholesale, distribution |
+| **4a. Done** | Customers, udhaar, limits, receipts, statements, special prices | All |
+| 4b | Supplier dues, price lists for groups, packs, IGST | Grocery, hardware, wholesale, distribution |
 | 5 | Quotations, advances, delivery, job cards, warranty, vehicle records | Furniture, automobile, mobile, service |
 | 6 | More roles: accountant, stock manager. Permissions for each person | Larger businesses |
 | 7 | Server for branches, central products and stock moves. Billing stays offline | Several branches |
@@ -22,7 +23,7 @@ Pharmacy needs steps 2 and 3 and then a check of the drug rules with a pharmacis
 | Phase | State |
 | --- | --- |
 | P0 Audit and stability | Audit done. Windows CI must be confirmed |
-| P1 Core and POS | Mostly done: roles, customers and item discount are missing |
+| P1 Core and POS | Mostly done: more roles and item discount are missing |
 | P2 Products, stock, purchases, payments | Partly: steps 2b, 3 and 4 |
 | P3 Industries | Partly: steps 3 and 5 |
 | P4 Counters and branches | Counters built, central server missing: step 7 |

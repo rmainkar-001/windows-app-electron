@@ -5,6 +5,8 @@ import { type Db, openDatabase } from './db';
 import { allowed, type Ctx, type Method, type Role, type User } from './method';
 import { menu } from './modules/menu';
 import { orders } from './modules/orders';
+import { credit } from './modules/credit';
+import { customers } from './modules/customers';
 import { cash } from './modules/cash';
 import { returns } from './modules/returns';
 import { products } from './modules/products';
@@ -16,14 +18,14 @@ import { stock } from './modules/stock';
 import { checkPin, hashPin } from './pin';
 import { AppError, id, list, none, obj, oneOf, opt, str } from './validate';
 
-export const methods = { ...settings, ...menu, ...stock, ...orders, ...products, ...returns, ...cash, ...purchasing, ...staff, ...expenses, ...reports };
+export const methods = { ...settings, ...menu, ...stock, ...orders, ...products, ...returns, ...cash, ...customers, ...credit, ...purchasing, ...staff, ...expenses, ...reports };
 export type Methods = typeof methods;
 export type MethodName = keyof Methods;
 export type ParamsOf<K extends MethodName> = Methods[K] extends Method<infer P, infer _R> ? P : never;
 export type ResultOf<K extends MethodName> = Methods[K] extends Method<infer _P, infer R> ? R : never;
 
 /** Raise this when an older app version could no longer work with this one over the shop network. */
-export const PROTOCOL = 3; // 2: business types and shop products, 3: returns and cash drawers
+export const PROTOCOL = 4; // 2: business types and shop products, 3: returns and cash drawers, 4: customers and udhaar
 export interface Request { token: string | null; method: string; params: unknown; requestId: string; protocol: number }
 export type Reply = { ok: true; result: unknown; revision: number } | { ok: false; code: string; message: string; revision: number };
 

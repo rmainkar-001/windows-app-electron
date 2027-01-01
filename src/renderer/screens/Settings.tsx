@@ -3,7 +3,7 @@ import { BUSINESS_TYPES, type BusinessType, type Module, MODULES } from '../../s
 import { inShop, t } from '../words';
 import { dayLabel, hourLabel, isoDay, time } from '../../shared/format';
 import type { DeviceSettings, ResultOf, UpdateStatus } from '../../shared/types';
-import { ask, attempt, call, number, refreshDevice, set, toast, useBusy, useQuery, useStore, useUser } from '../api';
+import { ask, attempt, call, number, refreshDevice, set, toast, useBusy, useQuery, useStore, useUser, paise } from '../api';
 import { Button, Check, Field, Loading, Page, Panel, Select, Table, Tabs } from '../ui';
 
 const ALL = { restaurant: 'Business', tables: 'Tables', pc: 'Printers', counters: 'Counter PCs', backup: 'Backup', updates: 'Updates', activity: 'Activity' };
@@ -28,11 +28,11 @@ function Restaurant() {
 }
 function RestaurantForm({ start }: { start: S }) {
   const [f, setF] = useState(start);
-  const [pct, setPct] = useState({ swiggyCommission: String(start.swiggyCommission / 100), zomatoCommission: String(start.zomatoCommission / 100), cashierMaxDiscount: String(start.cashierMaxDiscount / 100), foodCostTarget: String(start.foodCostTarget), purchaseDays: String(start.purchaseDays) });
+  const [pct, setPct] = useState({ swiggyCommission: String(start.swiggyCommission / 100), zomatoCommission: String(start.zomatoCommission / 100), cashierMaxDiscount: String(start.cashierMaxDiscount / 100), foodCostTarget: String(start.foodCostTarget), purchaseDays: String(start.purchaseDays), creditLimit: String(start.creditLimit / 100), creditDays: String(start.creditDays), creditWarnAt: String(start.creditWarnAt) });
   const [busy, run] = useBusy();
   const on = (k: 'restaurantName' | 'branchName' | 'address' | 'phone' | 'gstin' | 'fssai' | 'billPrefix' | 'receiptFooter') => ({ value: f[k], onChange: (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value }) });
   const p = (k: keyof typeof pct) => ({ value: pct[k], inputMode: 'decimal' as const, onChange: (e: { target: { value: string } }) => setPct({ ...pct, [k]: e.target.value }) });
-  const save = (e: FormEvent) => { e.preventDefault(); void run(() => call('settings.save', { ...f, swiggyCommission: Math.round(number(pct.swiggyCommission) * 100), zomatoCommission: Math.round(number(pct.zomatoCommission) * 100), cashierMaxDiscount: Math.round(number(pct.cashierMaxDiscount) * 100), foodCostTarget: number(pct.foodCostTarget), purchaseDays: number(pct.purchaseDays) }), 'Settings saved'); };
+  const save = (e: FormEvent) => { e.preventDefault(); void run(() => call('settings.save', { ...f, swiggyCommission: Math.round(number(pct.swiggyCommission) * 100), zomatoCommission: Math.round(number(pct.zomatoCommission) * 100), cashierMaxDiscount: Math.round(number(pct.cashierMaxDiscount) * 100), foodCostTarget: number(pct.foodCostTarget), purchaseDays: number(pct.purchaseDays), creditLimit: paise(pct.creditLimit), creditDays: number(pct.creditDays), creditWarnAt: number(pct.creditWarnAt) }), 'Settings saved'); };
   return (
     <form onSubmit={save} className="settings">
       <Panel title="Type of business"><div className="form"><Select label="Type" value={f.businessType} onChange={(e) => { const k = e.target.value as BusinessType; setF({ ...f, businessType: k, modules: [...BUSINESS_TYPES[k].modules] }); }} hint={BUSINESS_TYPES[f.businessType].later && `Not in the app yet: ${BUSINESS_TYPES[f.businessType].later}.`}>{Object.entries(BUSINESS_TYPES).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</Select>
@@ -43,6 +43,10 @@ function RestaurantForm({ start }: { start: S }) {
         <Field label="GSTIN" maxLength={15} disabled={f.gstScheme === 'unregistered'} {...on('gstin')} /><Field label="Bill number prefix" maxLength={3} {...on('billPrefix')} hint="Up to 3 letters. Use a different one per branch with the same GSTIN." /><span />
         <Check label="Prices already include GST" checked={f.pricesIncludeTax} onChange={(e) => setF({ ...f, pricesIncludeTax: e.target.checked })} /><Check label="Round the total to a whole rupee" checked={f.roundToRupee} onChange={(e) => setF({ ...f, roundToRupee: e.target.checked })} /></div></Panel>
       <Panel title={f.modules.includes('restaurant') ? 'Online orders and limits' : 'Limits'}><div className="form">{f.modules.includes('restaurant') && <><Field label="Swiggy commission %" {...p('swiggyCommission')} hint="With GST on the commission. See your contract." /><Field label="Zomato commission %" {...p('zomatoCommission')} /></>}<Field label="Largest discount by a cashier %" {...p('cashierMaxDiscount')} /><Field label="Food cost target %" {...p('foodCostTarget')} /><Field label="Buy enough for (days)" {...p('purchaseDays')} hint="After the delivery arrives" /></div></Panel>
+      <Panel title="Udhaar"><div className="form">
+        <Select label="When a bill goes above the limit" value={f.creditMode} onChange={(e) => setF({ ...f, creditMode: e.target.value as 'block' })} hint="Every time is written in the activity list"><option value="block">Stop. Only the owner can allow it</option><option value="warn">Warn, and ask to confirm</option><option value="allow">Warn only</option></Select>
+        <Field label="Limit for new customers in ₹" {...p('creditLimit')} hint="0: no udhaar until you set a limit for the customer" /><Field label="Days to pay" {...p('creditDays')} /><Field label="Warn from % of the limit" {...p('creditWarnAt')} />
+        <Check label="Cashiers can give udhaar" checked={f.cashierCredit} onChange={(e) => setF({ ...f, cashierCredit: e.target.checked })} /></div></Panel>
       <Panel title="Day"><div className="form"><Select label="A new day starts at" value={f.dayStartHour} onChange={(e) => setF({ ...f, dayStartHour: Number(e.target.value) })} hint="Bills before this time count for the evening before">{Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select><Select label="Make the daily report at" value={f.reportHour} onChange={(e) => setF({ ...f, reportHour: Number(e.target.value) })} hint="After closing">{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select></div></Panel>
       <div className="bar-foot"><span /><Button kind="main" type="submit" disabled={busy}>Save settings</Button></div>
     </form>

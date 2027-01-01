@@ -12,7 +12,7 @@ const api: AppApi = {
   setUp: ask('device:setup'), saveDevice: ask('device:save'), setSharing: ask('device:share'), sharingDetails: ask('device:sharing'),
   connect: (address, code) => ipcRenderer.invoke('device:connect', { address, code }),
 
-  printBill: ask('print:bill'), printReturn: ask('print:return'), printKitchen: ask('print:kitchen'), saveReport: ask('report:save'),
+  printBill: ask('print:bill'), printReturn: ask('print:return'), printReceipt: ask('print:receipt'), saveStatement: ask('statement:save'), printStatement: ask('statement:print'), printKitchen: ask('print:kitchen'), saveReport: ask('report:save'),
   saveFile: (name, text) => ipcRenderer.invoke('file:save', { name, text }),
   chooseBackupFolder: ask('backup:folder'), backUpNow: ask('backup:now'), restoreBackup: ask('backup:restore'),
   branches: ask('branches:list'), chooseBranchFolder: ask('branches:folder'), leaveBranchFolder: ask('branches:leave'),

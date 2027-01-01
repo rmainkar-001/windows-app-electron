@@ -8,7 +8,7 @@ import { AppError, day, id, int, none, obj, oneOf, opt, str } from '../validate'
  */
 interface Session { id: number; staff_id: number; day: string; opened_at: number; opening: number; closed_at: number | null; expected: number | null; counted: number | null; note: string }
 export interface Drawer extends Session {
-  name: string; closed_by: string | null; received: number; refunded: number; put_in: number; taken_out: number; bills: number;
+  name: string; closed_by: string | null; received: number; collected: number; refunded: number; put_in: number; taken_out: number; bills: number;
   moves: { kind: 'in' | 'out'; amount: number; reason: string; at: number }[];
 }
 
@@ -36,13 +36,13 @@ function view(c: Ctx, s: Session): Drawer {
   return {
     ...s, name: c.db.get<{ name: string }>('SELECT name FROM staff WHERE id = ?', s.staff_id)!.name,
     closed_by: c.db.get<{ name: string }>('SELECT t.name FROM cash_sessions s JOIN staff t ON t.id = s.closed_by WHERE s.id = ?', s.id)?.name ?? null,
-    received: sum("SELECT SUM(amount) FROM payments WHERE session_id = ? AND method = 'cash'"), bills: sum("SELECT COUNT(DISTINCT order_id) FROM payments WHERE session_id = ? AND method = 'cash'"),
-    refunded: sum("SELECT SUM(amount) FROM refunds WHERE session_id = ? AND method = 'cash'"),
+    received: sum("SELECT SUM(amount) FROM payments WHERE session_id = ? AND method = 'cash'"), collected: sum("SELECT SUM(amount) FROM collections WHERE session_id = ? AND method = 'cash' AND amount > 0"), bills: sum("SELECT COUNT(DISTINCT order_id) FROM payments WHERE session_id = ? AND method = 'cash'"),
+    refunded: sum("SELECT SUM(amount) FROM refunds WHERE session_id = ? AND method = 'cash'") + sum("SELECT -SUM(amount) FROM collections WHERE session_id = ? AND method = 'cash' AND amount < 0"),
     put_in: sum("SELECT SUM(amount) FROM cash_moves WHERE session_id = ? AND kind = 'in'"), taken_out: sum("SELECT SUM(amount) FROM cash_moves WHERE session_id = ? AND kind = 'out'"),
     moves: c.db.all('SELECT kind, amount, reason, at FROM cash_moves WHERE session_id = ? ORDER BY id', s.id),
   };
 }
-const expected = (d: Drawer) => d.opening + d.received + d.put_in - d.refunded - d.taken_out;
+const expected = (d: Drawer) => d.opening + d.received + d.collected + d.put_in - d.refunded - d.taken_out;
 const need = (c: Ctx): Session => { const s = openOf(c, c.user.id); if (!s) throw new AppError('CONFLICT', 'Open your cash drawer first.'); return s; };
 
 export const cash = {
@@ -81,6 +81,7 @@ export const cash = {
       .map((s) => { const d = view(c, s); return { ...d, expected: s.expected ?? expected(d) }; }),
     /** Cash that nobody has to account for, because no drawer was open. */
     outside: c.db.value("SELECT SUM(amount) FROM payments WHERE method = 'cash' AND session_id IS NULL AND day BETWEEN ? AND ?", p.from, p.to)
+      + c.db.value("SELECT SUM(amount) FROM collections WHERE method = 'cash' AND session_id IS NULL AND day BETWEEN ? AND ?", p.from, p.to)
       - c.db.value("SELECT SUM(amount) FROM refunds WHERE method = 'cash' AND session_id IS NULL AND day BETWEEN ? AND ?", p.from, p.to),
   })),
   'cash.drawers': read('manager', none, (c) => c.db.all<{ id: number; name: string; mine: number }>('SELECT s.id, t.name, s.staff_id = ? AS mine FROM cash_sessions s JOIN staff t ON t.id = s.staff_id WHERE s.closed_at IS NULL ORDER BY mine DESC, s.id', c.user.id)),

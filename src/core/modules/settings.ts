@@ -10,6 +10,8 @@ const shape = {
   /** Hundredths of a percent, including the GST charged on the commission. */
   swiggyCommission: int(0, 10_000), zomatoCommission: int(0, 10_000),
   cashierMaxDiscount: int(0, 10_000), foodCostTarget: num(5, 95), purchaseDays: int(1, 30),
+  /** Udhaar: what happens above the limit, the limit and days for new customers, from how many percent to warn. */
+  creditMode: oneOf('allow', 'warn', 'block'), creditLimit: int(0, 1e11), creditDays: int(0, 365), creditWarnAt: int(1, 100), cashierCredit: bool,
   businessType: oneOf(...(Object.keys(BUSINESS_TYPES) as BusinessType[])), modules: list(oneOf(...(Object.keys(MODULES) as Module[])), 20, 1),
 };
 export type Settings = { [K in keyof typeof shape]: ReturnType<(typeof shape)[K]> };
@@ -18,6 +20,7 @@ export const DEFAULTS: Settings = {
   restaurantName: 'My restaurant', branchName: '', address: '', phone: '', gstin: '', fssai: '', gstScheme: 'unregistered', pricesIncludeTax: false,
   roundToRupee: true, billPrefix: '', receiptFooter: 'Thank you. Please visit again.', dayStartHour: 4, reportHour: 23,
   swiggyCommission: 2500, zomatoCommission: 2500, cashierMaxDiscount: 1000, foodCostTarget: 35, purchaseDays: 3,
+  creditMode: 'block', creditLimit: 0, creditDays: 30, creditWarnAt: 80, cashierCredit: true,
   // Everyone who installed the app before business types existed has a restaurant.
   businessType: 'restaurant', modules: [...BUSINESS_TYPES.restaurant.modules],
 };
@@ -44,7 +47,7 @@ export const settings = {
     p.billPrefix = p.billPrefix.toUpperCase();
     checkGst(p);
     if (!/^[A-Z0-9]*$/.test(p.billPrefix) || p.billPrefix === 'ON') throw new AppError('INPUT', 'Use only letters and numbers in the bill prefix, and not "ON".');
-    if (p.billPrefix.startsWith('CN')) throw new AppError('INPUT', 'CN is kept for returns (credit notes). Choose other letters for your bills.');
+    if (/^(CN|RC)/.test(p.billPrefix)) throw new AppError('INPUT', 'CN is kept for returns and RC for receipts. Choose other letters for your bills.');
     p.modules = [...new Set(p.modules)];
     if (!p.modules.includes('restaurant') && !p.modules.includes('shop')) throw new AppError('INPUT', 'Keep restaurant billing or shop billing switched on.');
     if (!p.modules.includes('restaurant') && c.db.get("SELECT 1 FROM orders WHERE status IN ('open','billed') AND workflow = 'restaurant'")) throw new AppError('CONFLICT', 'Finish the open restaurant orders first.');

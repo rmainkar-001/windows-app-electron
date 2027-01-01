@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { type Channel, CHANNELS, isPlatform, METHODS, money, time } from '../../shared/format';
-import type { ResultOf } from '../../shared/types';
-import { ask, attempt, call, paise, rupeeText, toast, useBusy, useManager, useQuery, useStore } from '../api';
-import { Button, Confirm, Dialog, Empty, Field, FormDialog, Loading, Page, Select, Tag } from '../ui';
+import type { ParamsOf, ResultOf } from '../../shared/types';
+import { ask, attempt, call, paise, rupeeText, toast, useBusy, useManager, useQuery, useStore, useUser } from '../api';
+import { PickCustomer } from './Customers';
+import { Button, Check, Confirm, Dialog, Empty, Field, FormDialog, Loading, Page, Select, Tag } from '../ui';
 
 type Order = ResultOf<'orders.get'>;
 type Dish = ResultOf<'menu.list'>['items'][number];
@@ -125,8 +126,8 @@ function Ticket({ orderId, onClose }: { orderId: number; onClose: () => void }) 
         <div className="buttons">
           {isOpen && <>
             <Button disabled={busy || !unsent} onClick={() => void kitchen()}>Send to kitchen</Button>
-            {platform ? <Button kind="main" disabled={busy || !o.lines.length} onClick={() => void settled(async () => { finish(await call('orders.bill', { orderId, payments: null })); onClose(); })}>Complete order</Button> : <>
-              <Button disabled={busy || !o.lines.length} onClick={() => void settled(async () => { const b = await call('orders.bill', { orderId, payments: null }); finish(b); if (!device.receiptPrinter) await printBill(b.id); })}>Print bill, pay later</Button>
+            {platform ? <Button kind="main" disabled={busy || !o.lines.length} onClick={() => void settled(async () => { finish(await call('orders.bill', { orderId, payments: null, terms: null })); onClose(); })}>Complete order</Button> : <>
+              <Button disabled={busy || !o.lines.length} onClick={() => void settled(async () => { const b = await call('orders.bill', { orderId, payments: null, terms: null }); finish(b); if (!device.receiptPrinter) await printBill(b.id); })}>Print bill, pay later</Button>
               <Button kind="main" disabled={busy || !o.lines.length} onClick={() => void settled(async () => { setDialog('pay'); })}>Take payment</Button></>}
             <Button kind="quiet" onClick={() => setDialog('discard')}>Cancel order</Button>
           </>}
@@ -134,8 +135,8 @@ function Ticket({ orderId, onClose }: { orderId: number; onClose: () => void }) 
         </div>
       </section>
 
-      {dialog === 'pay' && <Pay total={o.total} onClose={() => setDialog(null)} onPay={async (payments) => attempt(async () => {
-        if (isOpen) finish(await call('orders.bill', { orderId, payments })); else { await call('orders.pay', { orderId, payments }); toast('Payment saved'); }
+      {dialog === 'pay' && <Pay o={o} onClose={() => setDialog(null)} onPay={async (payments, terms) => attempt(async () => {
+        if (isOpen) finish(await call('orders.bill', { orderId, payments, terms })); else { await call('orders.pay', { orderId, payments, terms }); toast('Payment saved'); }
         onClose();
       })} />}
       {dialog === 'details' && <Details o={o} onClose={() => setDialog(null)} />}
@@ -152,12 +153,14 @@ export function Details({ o, onClose }: { o: Order; onClose: () => void }) {
   const [f, setF] = useState(fields(o));
   const tables = useQuery('tables.list', {});
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const platform = isPlatform(o.channel);
   return (
-    <FormDialog title={isPlatform(o.channel) ? `${CHANNELS[o.channel]} order` : 'Customer'} save="Save" onClose={onClose} onSave={() => attempt(() => call('orders.update', f))}>
-      {isPlatform(o.channel) && <Field label="Order ID from the app" value={f.platformRef} onChange={on('platformRef')} autoFocus wide />}
-      <Field label="Name" value={f.customerName} onChange={on('customerName')} /><Field label="Phone" value={f.customerPhone} onChange={on('customerPhone')} inputMode="tel" />
+    <FormDialog title={platform ? `${CHANNELS[o.channel]} order` : 'Customer'} save="Save" onClose={onClose} onSave={() => attempt(() => call('orders.update', f))}>
+      {platform && <Field label="Order ID from the app" value={f.platformRef} onChange={on('platformRef')} autoFocus wide />}
+      {!platform && (o.customer_id === null ? <PickCustomer orderId={o.id} onDone={onClose} /> : <p className="wide">Saved customer: <b>{o.customer_name}</b> <Button onClick={() => void attempt(() => call('orders.setCustomer', { orderId: o.id, customerId: null })).then((ok) => { if (ok) onClose(); })}>Remove from this bill</Button></p>)}
+      {o.customer_id === null && <><Field label={platform ? 'Name' : 'Or only a name'} value={f.customerName} onChange={on('customerName')} /><Field label="Phone" value={f.customerPhone} onChange={on('customerPhone')} inputMode="tel" /></>}
       {o.channel !== 'dinein' && <Field label="Address" value={f.customerAddress} onChange={on('customerAddress')} wide />}
-      {!isPlatform(o.channel) && <Field label="Customer GSTIN" value={f.customerGstin} onChange={on('customerGstin')} maxLength={15} hint="Only for a business customer" />}
+      {!platform && <Field label="Customer GSTIN" value={f.customerGstin} onChange={on('customerGstin')} maxLength={15} hint="Only for a business customer" />}
       {o.channel === 'dinein' && <Select label="Table" value={f.tableId ?? ''} onChange={(e) => setF({ ...f, tableId: Number(e.target.value) })}>{tables.data?.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</Select>}
     </FormDialog>
   );
@@ -178,26 +181,56 @@ function Note({ line, onSave, onClose }: { line: Order['lines'][number]; onSave:
 }
 
 type Method = 'cash' | 'upi' | 'card';
-export function Pay({ total, onPay, onClose }: { total: number; onPay: (p: { method: Method; amount: number }[]) => Promise<boolean>; onClose: () => void }) {
-  const [split, setSplit] = useState(false);
+type Payments = NonNullable<ParamsOf<'orders.bill'>['payments']>;
+type Terms = ParamsOf<'orders.bill'>['terms'];
+export function Pay({ o, onPay, onClose }: { o: Order; onPay: (p: Payments, terms: Terms) => Promise<boolean>; onClose: () => void }) {
+  const total = o.total;
+  const [mode, setMode] = useState<'one' | 'split' | 'udhaar'>('one');
   const [given, setGiven] = useState('');
   const [parts, setParts] = useState<Record<Method, string>>({ cash: '', upi: '', card: '' });
   const [busy, run] = useBusy();
-  const pay = (p: { method: Method; amount: number }[]) => run(async () => { if (await onPay(p)) onClose(); });
+  const pay = (p: Payments, terms: Terms = null) => run(async () => { if (await onPay(p, terms)) onClose(); });
   const list = (Object.keys(parts) as Method[]).map((method) => ({ method, amount: paise(parts[method]) })).filter((p) => p.amount > 0);
   const left = total - list.reduce((s, p) => s + p.amount, 0);
   const change = paise(given) - total;
   return (
     <Dialog title={`Payment: ${money(total)}`} onClose={onClose}>
-      {split ? <>
+      {mode === 'udhaar' ? <Udhaar o={o} busy={busy} onPay={pay} onBack={() => setMode('one')} /> : mode === 'split' ? <>
         <div className="form">{(Object.keys(parts) as Method[]).map((m) => <Field key={m} label={`${METHODS[m]} in ₹`} inputMode="decimal" value={parts[m]} onChange={(e) => setParts({ ...parts, [m]: e.target.value })} />)}
           <p className="wide" role="status">{left === 0 ? 'The amounts match.' : left > 0 ? `${money(left)} still to pay` : Number.isNaN(left) ? 'Enter numbers only.' : `${money(-left)} too much`}</p></div>
-        <footer><Button onClick={() => setSplit(false)}>One payment</Button><span className="grow" /><Button kind="main" disabled={busy || left !== 0} onClick={() => void pay(list)}>Save payment</Button></footer>
+        <footer><Button onClick={() => setMode('one')}>One payment</Button><span className="grow" /><Button kind="main" disabled={busy || left !== 0} onClick={() => void pay(list)}>Save payment</Button></footer>
       </> : <>
         <div className="methods">{(['cash', 'upi', 'card'] as const).map((m) => <Button key={m} kind="main" disabled={busy} onClick={() => void pay([{ method: m, amount: total }])}>{METHODS[m]}</Button>)}</div>
         <div className="form"><Field label="Cash received in ₹" inputMode="decimal" value={given} onChange={(e) => setGiven(e.target.value)} hint={given && change >= 0 ? <b>Give back {money(change)}</b> : 'Optional, works out the change'} wide /></div>
-        <footer><Button onClick={() => setSplit(true)}>Split payment</Button><span className="grow" /><Button onClick={onClose}>Back</Button></footer>
+        <footer><Button onClick={() => setMode('split')}>Split payment</Button>{!isPlatform(o.channel) && <Button onClick={() => setMode('udhaar')}>Udhaar</Button>}<span className="grow" /><Button onClick={onClose}>Back</Button></footer>
       </>}
     </Dialog>
   );
+}
+
+/** All or a part of the bill is paid later. */
+function Udhaar({ o, busy, onPay, onBack }: { o: Order; busy: boolean; onPay: (p: Payments, terms: Terms) => unknown; onBack: () => void }) {
+  const owner = useUser().role === 'owner';
+  const info = useQuery('credit.info', o.customer_id === null ? null : { customerId: o.customer_id });
+  const [paid, setPaid] = useState('');
+  const [method, setMethod] = useState<Method>('cash');
+  const [due, setDue] = useState('');
+  const [override, setOverride] = useState(false);
+  if (o.customer_id === null) return <><div className="form"><p className="wide">Who will pay later? Udhaar needs a saved customer.</p><PickCustomer orderId={o.id} /></div><footer><Button onClick={onBack}>Back</Button><span className="grow" /></footer></>;
+  const x = info.data;
+  if (!x) return <><Loading error={info.error} /><footer><Button onClick={onBack}>Back</Button></footer></>;
+  const now = paid.trim() ? paise(paid) : 0;
+  const later = o.total - now;
+  const over = x.balance + later > x.limit;
+  const free = x.mode === 'allow' || (x.mode === 'warn' || owner) && override;
+  return <>
+    <div className="form">
+      <p className="wide"><b>{x.name}</b> owes {money(Math.max(x.balance, 0))} now. Limit {money(x.limit)}, {money(x.available)} still possible.{x.overdue > 0 && <span className="error block">{money(x.overdue)} is already overdue.</span>}</p>
+      <Field label="Paid now in ₹" inputMode="decimal" value={paid} onChange={(e) => setPaid(e.target.value)} placeholder="0" autoFocus /><Select label="Paid by" value={method} disabled={!now} onChange={(e) => setMethod(e.target.value as Method)}>{(['cash', 'upi', 'card'] as const).map((m) => <option key={m} value={m}>{METHODS[m]}</option>)}</Select>
+      <Field label="To be paid by" type="date" value={due || x.dueDay} onChange={(e) => setDue(e.target.value)} /><p role="status">{Number.isNaN(later) ? 'Enter numbers only.' : later < 0 ? `${money(-later)} too much` : <>Goes on udhaar: <b>{money(later)}</b></>}</p>
+      {over && later > 0 && <div className="wide"><p className="error">{x.name} would owe {money(x.balance + later)}. That is above the limit of {money(x.limit)}.</p>{x.mode !== 'allow' && (x.mode === 'warn' || owner) ? <Check label="Allow more than the limit" checked={override} onChange={(e) => setOverride(e.target.checked)} /> : x.mode === 'block' && <p>Only the owner can allow this. Hold the bill, or take more money now.</p>}</div>}
+      {!over && later > 0 && x.balance + later >= (x.limit * x.warnAt) / 100 && <p className="wide muted">This comes close to the limit.</p>}
+    </div>
+    <footer><Button onClick={onBack}>Back</Button><span className="grow" /><Button kind="main" disabled={busy || !(later > 0) || (over && !free)} onClick={() => onPay([...(now > 0 ? [{ method, amount: now }] : []), { method: 'account' as const, amount: later }], { due: due || x.dueDay, override })}>Save with udhaar</Button></footer>
+  </>;
 }

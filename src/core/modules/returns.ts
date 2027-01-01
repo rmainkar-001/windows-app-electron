@@ -3,6 +3,7 @@ import { audit, type Ctx, read, write } from '../method';
 import { allocate, financialYear, type TaxRate } from '../tax';
 import { AppError, bool, id, int, list, obj, oneOf, opt, str } from '../validate';
 import { giveBack } from './cash';
+import { dueOfBill } from './credit';
 import type { OrderRow } from './orders';
 import { moveStock } from './stock';
 
@@ -46,7 +47,8 @@ function work(c: Ctx, p: Input) {
   const left = o.total - c.db.value('SELECT SUM(total) FROM returns WHERE order_id = ?', o.id);
   const last = sold.every((l) => l.qty === l.returned + (p.lines.find((x) => x.lineId === l.id)?.qty ?? 0));
   const total = last ? left : Math.min(left, o.total % 100 === 0 ? Math.round(exact / 100) * 100 : exact);
-  return { o, parts, taxable, tax, total, roundOff: total - exact, cost: sum((x) => x.cost) };
+  return { o, parts, taxable, tax, total, /** First lowers what is still owed for this bill. Only the rest is given back as money. */
+    account: Math.min(total, dueOfBill(c, o)), roundOff: total - exact, cost: sum((x) => x.cost) };
 }
 
 export interface ReturnView {
@@ -66,9 +68,11 @@ export function viewReturn(c: Ctx, returnId: number): ReturnView {
 }
 
 export const returns = {
-  'returns.preview': read('manager', obj(input), (c, p) => ({ total: work(c, p).total })),
-  'returns.save': write('manager', obj({ ...input, reason: str(120, 3), method: oneOf('cash', 'upi', 'card'), drawerId: opt(id) }), (c, p) => {
+  'returns.preview': read('manager', obj(input), (c, p) => { const w = work(c, p); return { total: w.total, account: w.account, customer: w.o.customer_id !== null }; }),
+  'returns.save': write('manager', obj({ ...input, reason: str(120, 3), /** 'account' keeps the money on the account of the customer. */ method: oneOf('cash', 'upi', 'card', 'account'), drawerId: opt(id) }), (c, p) => {
     const w = work(c, p);
+    if (p.method === 'account' && w.o.customer_id === null) throw new AppError('INPUT', 'This bill has no saved customer. Give the money back.');
+    const account = p.method === 'account' ? w.total : w.account;
     const fy = financialYear(c.day);
     const series = `CN${c.settings.billPrefix}`;
     const seq = c.db.value('SELECT MAX(seq) FROM returns WHERE series = ? AND fy = ?', series, fy) + 1;
@@ -84,7 +88,8 @@ export const returns = {
       moveStock(c, x.l.stock_id, amount, 'return', { orderId: w.o.id, unitCost, reason: `Return ${no}` });
       if (x.damaged) moveStock(c, x.l.stock_id, -amount, 'waste', { orderId: w.o.id, unitCost, reason: `Damaged, return ${no}` });
     }
-    giveBack(c, { orderId: w.o.id, returnId, method: p.method, amount: w.total, drawerId: p.drawerId });
+    giveBack(c, { orderId: w.o.id, returnId, method: 'account', amount: account });
+    giveBack(c, { orderId: w.o.id, returnId, method: p.method, amount: w.total - account, drawerId: p.drawerId });
     audit(c, 'goods returned', `${no} for bill ${w.o.bill_no}, ${(w.total / 100).toFixed(2)}: ${p.reason}`);
     return viewReturn(c, returnId);
   }),

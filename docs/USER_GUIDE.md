@@ -15,14 +15,21 @@
 | --- | --- |
 | Morning | **Cash:** count the cash and open your drawer |
 | Sale in a shop | **Billing:** scan, then F9 for cash or F10 for UPI and card |
+| Customer pays later | **Payment > Udhaar**, choose the customer |
+| Customer pays old udhaar | **Customers > Take payment** |
 | Customer brings goods back | **Bills:** open the bill, **Return items** (manager) |
 | Wrong bill | **Bills:** open the bill, **Cancel bill** (manager) |
 | You take cash out | **Cash > Take cash out**, and write what for |
 | Goods arrive | **Purchases:** open the order and receive it |
 | Evening | **Cash > Count and close.** The app shows if money is missing |
 
+## Before the first udhaar
+
+Add the customer under **Customers**. Enter the limit, and the old balance from your notebook. Without a limit, only the owner can give udhaar.
+
 ## Every week
 
+- **Customers > Udhaar:** see who is overdue, call them, and write a reminder.
 - **Purchases > What to buy** for the next order.
 - **Stock > Count** for a few products.
 - **Analysis** to see what earns money.

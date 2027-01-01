@@ -8,9 +8,29 @@
 - Cancelling a bill keeps the payment and adds a refund with the same amounts. On the same day both cancel out.
 - A return gives back money by cash, UPI or card. The app writes it down and sends no money itself.
 
+## Udhaar (customer credit)
+
+1. A bill can be paid in parts: money now, the rest on the account of a saved customer.
+2. Sales and profit count on the day of the sale. Money counts on the day it is received.
+3. Later payments are receipts with own numbers (RC...). They count in the payment reports and in the cash drawer.
+4. Money that is not for one bill pays the oldest due date first.
+5. A return first lowers what is open for that bill. Only the rest is given back.
+
+Example: bill ₹5,000, ₹2,000 paid, ₹3,000 open. Goods for ₹1,000 come back. The customer owes ₹2,000, no money is given back, and the payment of ₹2,000 stays on record.
+
+| Limit setting | Above the limit |
+| --- | --- |
+| Stop (standard) | Only the owner, after a tick |
+| Warn and confirm | Anyone who may give udhaar, after a tick |
+| Warn only | Allowed |
+
+Each time is written in the activity list. New customers have a limit of 0 until the owner changes it.
+
+Protection against double entries: a repeated request returns the first answer, and an equal payment within ten minutes must be confirmed.
+
 ## Cash drawers
 
-Should be there = opening cash + cash from bills + cash put in - cash given back - cash taken out.
+Should be there = opening cash + cash from bills + cash for udhaar + cash put in - cash given back - cash taken out.
 
 - A drawer belongs to one person. Using drawers is optional, and billing never waits for one.
 - A cashier does not see what should be there before counting. A manager does.

@@ -56,6 +56,10 @@ export function fillShopDemo(service: Service, now = new Date()): void {
     });
     const total = goods.reduce((s, g) => s + g.weight, 0);
     const pick = () => { let x = rnd() * total; for (const g of goods) { x -= g.weight; if (x <= 0) return g; } return goods[0]!; };
+    // A few customers with udhaar: limit, bags of rice, days ago, paid a week later.
+    const regulars = ([['Ramesh Patil', '9822000001', 5000, 3, 40, 600], ['Sunita Joshi', '9822000002', 3000, 5, 12, 0], ['Hotel Sai Krupa', '9822000003', 25000, 14, 50, 4000]] as const).map(([name, phone, limit, bags, ago, paid]) => ({
+      bags, ago, paid, id: service.call(c0, 'customers.save', { id: null, name, phone, email: '', address: '', gstin: '', kind: name.startsWith('Hotel') ? 'business' : 'person', grp: name.startsWith('Hotel') ? 'Wholesale' : 'Regular', note: '', active: true, creditLimit: limit * 100, opening: null }),
+    }));
     for (let n = 0; n <= HISTORY; n++) {
       const day = addDays(start, n);
       const weekday = new Date(`${day}T12:00:00`).getDay();
@@ -67,6 +71,15 @@ export function fillShopDemo(service: Service, now = new Date()): void {
         const c = ctx(at(day, 500));
         const pid = service.call(c, 'purchases.save', { purchaseId: null, supplierId: suppliers[0]!, lines: [{ ingredientId: g.stockId, packQty: g.pack, packs, price: g.price }] });
         service.call(c, 'purchases.receive', { purchaseId: pid, invoiceNo: `M-${pid}`, lines: [{ lineId: db.value('SELECT id FROM purchase_lines WHERE purchase_id = ?', pid), packs, price: g.price, expiry: g.shelf ? addDays(day, g.shelf) : null }] });
+      }
+      for (const r of regulars) {
+        const c = ctx(at(day, 530));
+        if (n === HISTORY - r.ago) {
+          const orderId = service.call(c, 'shop.add', { orderId: null, code: ean13(1), itemId: null, qty: r.bags, weight: null }).order!.id;
+          const { total } = service.call(c, 'orders.setCustomer', { orderId, customerId: r.id });
+          service.call(c, 'orders.bill', { orderId, payments: [{ method: 'account', amount: total }], terms: null });
+        }
+        if (r.paid && n === HISTORY - r.ago + 7) service.call(c, 'credit.collect', { customerId: r.id, amount: r.paid * 100, method: 'upi', reference: '', note: '', day: null, again: false });
       }
       const bills = Math.round([62, 42, 44, 45, 48, 55, 66][weekday]! * (0.9 + rnd() * 0.2));
       for (const min of Array.from({ length: bills }, () => Math.round(540 + rnd() * 750)).sort((a, b) => a - b)) {
@@ -80,7 +93,7 @@ export function fillShopDemo(service: Service, now = new Date()): void {
         }
         const t = service.call(c, 'orders.get', { orderId: orderId! }).total;
         const r = rnd();
-        service.call(c, 'orders.bill', { orderId: orderId!, payments: [{ method: r < 0.55 ? 'upi' : r < 0.93 ? 'cash' : 'card', amount: t }] });
+        service.call(c, 'orders.bill', { orderId: orderId!, payments: [{ method: r < 0.55 ? 'upi' : r < 0.93 ? 'cash' : 'card', amount: t }], terms: null });
       }
       const pay = (category: 'Rent' | 'Salaries' | 'Electricity', rupees: number) => service.call(ctx(at(day, 700)), 'expenses.save', { id: null, day, category, amount: rupees * 100, note: '' });
       if (day.endsWith('-01')) { pay('Rent', 12000); pay('Salaries', 29000); }

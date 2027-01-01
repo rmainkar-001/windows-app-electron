@@ -143,4 +143,40 @@ CREATE TABLE refunds (
 CREATE INDEX refunds_order ON refunds(order_id);
 CREATE INDEX refunds_day ON refunds(day);
 CREATE INDEX refunds_session ON refunds(session_id) WHERE session_id IS NOT NULL;
+`, `
+-- 4: customers and udhaar. Old bills keep the name that was typed, and belong to no account.
+CREATE TABLE customers (
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL DEFAULT '', email TEXT NOT NULL DEFAULT '', address TEXT NOT NULL DEFAULT '', gstin TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL DEFAULT 'person', grp TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', credit_limit INTEGER NOT NULL DEFAULT 0 CHECK (credit_limit >= 0),
+  next_follow_up TEXT, active INTEGER NOT NULL DEFAULT 1, created_at INTEGER NOT NULL) STRICT;
+CREATE UNIQUE INDEX customers_phone ON customers(phone) WHERE phone <> '';
+CREATE INDEX customers_name ON customers(name);
+CREATE TABLE customer_prices (
+  customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  price INTEGER NOT NULL CHECK (price > 0), PRIMARY KEY (customer_id, item_id)) STRICT;
+CREATE TABLE customer_follow_ups (
+  id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id) ON DELETE CASCADE, note TEXT NOT NULL, next_day TEXT,
+  day TEXT NOT NULL, at INTEGER NOT NULL, staff_id INTEGER REFERENCES staff(id)) STRICT;
+CREATE INDEX follow_ups_customer ON customer_follow_ups(customer_id);
+-- Opening balances and corrections. Above zero: the customer owes more.
+CREATE TABLE customer_entries (
+  id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), kind TEXT NOT NULL, amount INTEGER NOT NULL CHECK (amount <> 0),
+  note TEXT NOT NULL, day TEXT NOT NULL, at INTEGER NOT NULL, staff_id INTEGER REFERENCES staff(id)) STRICT;
+CREATE INDEX customer_entries_customer ON customer_entries(customer_id);
+-- Money received later for udhaar. Below zero: a cancelled receipt or money paid out. Rows are only added.
+CREATE TABLE collections (
+  id INTEGER PRIMARY KEY, customer_id INTEGER NOT NULL REFERENCES customers(id), series TEXT NOT NULL, fy TEXT NOT NULL, seq INTEGER NOT NULL, no TEXT NOT NULL UNIQUE,
+  amount INTEGER NOT NULL CHECK (amount <> 0), method TEXT NOT NULL, reference TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', day TEXT NOT NULL, at INTEGER NOT NULL,
+  staff_id INTEGER REFERENCES staff(id), session_id INTEGER REFERENCES cash_sessions(id), reverses INTEGER UNIQUE REFERENCES collections(id), balance INTEGER NOT NULL,
+  UNIQUE (series, fy, seq)) STRICT;
+CREATE INDEX collections_customer ON collections(customer_id);
+CREATE INDEX collections_day ON collections(day);
+CREATE INDEX collections_session ON collections(session_id) WHERE session_id IS NOT NULL;
+ALTER TABLE orders ADD COLUMN customer_id INTEGER REFERENCES customers(id);
+ALTER TABLE orders ADD COLUMN credit INTEGER NOT NULL DEFAULT 0 CHECK (credit >= 0);
+ALTER TABLE orders ADD COLUMN due_day TEXT;
+ALTER TABLE orders ADD COLUMN void_at INTEGER;
+ALTER TABLE orders ADD COLUMN void_day TEXT;
+CREATE INDEX orders_customer ON orders(customer_id) WHERE customer_id IS NOT NULL;
+CREATE INDEX orders_credit ON orders(customer_id) WHERE credit > 0;
 `];

@@ -47,6 +47,11 @@ async function open(name, PORT = 38931) {
       await js(`${find}.click()`);
       await sleep(120);
     },
+    /** Like fill, for an input without a visible label. */
+    async put(selector, value) {
+      await app.until(selector, `!!document.querySelector(${JSON.stringify(selector)})`);
+      await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(value)}); e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    },
     async fill(label, value) {
       const find = `(() => { const r = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document; const l = [...r.querySelectorAll('label')].find((x) => x.innerText.trim().startsWith(${JSON.stringify(label)})); return (l && (l.control ?? r.querySelector('#' + CSS.escape(l.htmlFor)))) || r.querySelector('[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']'); })()`;
       await app.until(`field "${label}"`, `!!${find}`);
@@ -191,8 +196,24 @@ try {
   await app.click('Take cash out'); await app.fill('Amount in', '18'); await app.fill('What for', 'Tea'); await app.click('Save'); await app.text('₹1,100.00');
   await app.click('Count and close'); await app.fill('Cash you counted', '1090'); await app.click('Close drawer'); await app.text('₹10.00 missing'); await app.shot('56-drawer-closed'); await app.click('Close'); check(true, 'a missing ₹10 is shown');
   await app.text('Counted'); await app.shot('57-cash');
-  await app.click('Reports'); await app.text('Returns'); await app.click('GST'); await app.until('range', `!!document.querySelector('.screen .filters')`); await app.js(`[...document.querySelectorAll('.screen .filters button')].find((b) => b.innerText === 'Today').click()`); await app.text('GST on returns'); check(true, 'the GST report shows the credit note'); await app.shot('58-gst');
+  await app.click('Reports'); await app.text('Returns'); await app.click('GST'); await app.until('range', `!!document.querySelector('.screen .filters')`); await app.js(`[...document.querySelectorAll('.screen .filters button')].find((b) => b.innerText === 'Today').click()`); await app.text('GST on returns'); check(true, 'the GST report shows the credit note');
+  await app.click('Customers'); await app.click('Add customer'); await app.fill('Name', 'Ram Patil'); await app.fill('Phone', '+91 98220 12345'); await app.fill('Udhaar limit', '500'); await app.shot('80-customer'); await app.click('Save'); await app.text('9822012345');
+  const udhaar = async (n, total) => { await app.click('Billing'); await app.until('scan box', `document.activeElement?.type === 'search'`); await app.type(`${n}*8901234567894`); await app.text(total); await app.key('F10'); await app.click('Udhaar'); await app.text('Who will pay later?'); await app.put(`.pick input`, '98220'); await app.until('found', `!!document.querySelector('.pick li button')`); await app.js(`document.querySelector('.pick li button').click()`); await app.text('Goes on udhaar'); };
+  await udhaar(2, '₹236.00'); await app.fill('Paid now', '36'); await app.text('Goes on udhaar: ₹200.00'); await app.shot('81-udhaar'); await app.click('Save with udhaar'); await app.text('Last bill'); check(true, '₹236: ₹36 paid now, ₹200 on udhaar');
+  await udhaar(3, '₹354.00'); await app.text('above the limit'); check(await app.js(`[...document.querySelectorAll('dialog[open] button')].find((b) => b.innerText === 'Save with udhaar').disabled`), 'above the limit it stops'); await app.shot('82-limit');
+  await app.js(`[...document.querySelectorAll('dialog[open] label.check')].find((l) => l.innerText.includes('Allow more')).click()`); await app.click('Save with udhaar'); await app.text('Last bill');
+  await app.click('Customers'); await app.text('₹554.00'); await app.click('Take payment'); await app.fill('Amount in', '100'); await app.shot('83-collect'); await app.click('Save payment'); await app.text('RC2627/00001'); await app.text('₹454.00'); await app.click('Done'); check(true, 'a payment of ₹100 leaves ₹454');
+  await app.click('Take payment'); await app.fill('Amount in', '100'); await app.click('Save payment'); await app.text('This is another payment'); await app.click('Cancel'); check(true, 'the same payment twice asks first');
+  await app.click('Bills'); await app.text('Udhaar'); await app.js(`document.querySelector('.row-link').click()`); await app.text('Still open'); await app.click('Return items'); await app.js(`document.querySelector('[aria-label="One more Kitchen Towel"]').click()`); await app.text('no money is given back'); await app.fill('Reason', 'torn'); await app.shot('84-return'); await app.click('Take ₹118.00 off the account'); await app.text('CN2627/00002'); await app.click('Close');
+  await app.click('Customers'); await app.text('₹336.00'); check(true, 'a return of ₹118 leaves ₹336, no money given back');
+  await app.js(`document.querySelector('.row-link').click()`); await app.text('Balance at the end'); await app.text('Payment received'); await app.shot('85-account'); await app.click('Bills'); await app.shot('86-bills');
+  await app.click('Reminders'); await app.fill('What was said', 'Will pay on Monday'); await app.click('Save'); await app.text('Will pay on Monday'); await app.click('Special prices'); await app.put(`[aria-label="Find a product for a special price"]`, 'towel'); await app.click('Kitchen Towel, ₹118.00'); await app.put(`[aria-label="Special price in ₹"]`, '110'); await app.click('Save price'); await app.text('₹110.00'); await app.shot('87-prices'); await app.click('Close');
+  await app.click('Billing'); await app.until('scan box', `document.activeElement?.type === 'search'`); await app.type('8901234567894'); await app.until('bill', `document.querySelector('.ticket').innerText.includes('Kitchen Towel')`); await app.click('Customer'); await app.put(`.pick input`, 'ram'); await app.until('found', `!!document.querySelector('.pick li button')`); await app.shot('88-pick'); await app.js(`document.querySelector('.pick li button').click()`); await app.text('₹110.00'); check(true, 'the special price is used for Ram');
+  await app.click('Customer'); await app.click('Remove from this bill'); await app.until('normal price', `document.querySelector('.ticket').innerText.includes('₹118.00')`); await app.click('Customer'); await app.put(`.pick input`, 'Sita'); await app.click('Add "Sita" as a new customer'); await app.click('Save'); await app.until('linked', `document.querySelector('.ticket h1').innerText === 'Sita' && !document.querySelector('dialog[open]')`); check(true, 'a new customer is added from the bill'); await app.key('F9'); await app.text('Last bill');
+  await app.click('Customers'); await app.js(`[...document.querySelectorAll('.page-head button')].find((b) => b.innerText === 'Udhaar').click()`); await app.text('Who owes'); await app.shot('89-udhaar-report'); await app.click('Payments received'); await app.text('RC2627/00001'); await app.click('Settings'); await app.text('When a bill goes above the limit'); await app.shot('58-gst');
   check(!app.problems.length, `no errors in the page ${app.problems.join('\n')}`);
+  await app.close();
+  app = await open('shop'); await app.click('Open my business'); await app.text('Test Mart'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Customers'); await app.text('₹336.00'); check(true, 'udhaar is still there after a restart');
   await app.close();
 
   console.log('Every shop screen, with sample data');
@@ -204,6 +225,7 @@ try {
   await see('68-ask', 'Dish Wash Bar');
   const words = await app.js(`document.querySelector('.screen').innerText.replaceAll('Dish Wash Bar', '')`);
   check(!/ingredient|dish|recipe|restaurant/i.test(words), `Ask speaks of products ${/.{20}(ingredient|dish|recipe|restaurant).{20}/i.exec(words)?.[0] ?? ''}`);
+  await app.click('Customers'); await app.click('Udhaar'); await see('75-udhaar', 'Sunita Joshi');
   for (const [screen, name] of [['Today', '69'], ['Stock', '70'], ['Purchases', '71'], ['Reports', '72'], ['Settings', '73'], ['Analysis', '74']]) {
     await app.click(screen); await sleep(700);
     const text = (await app.js(`document.querySelector('.screen').innerText`)).replaceAll('Dish Wash Bar', '').replace(/Restaurant billing[^\n]*/g, '').replace(/\bRestaurant\b(?=\n)/g, '');

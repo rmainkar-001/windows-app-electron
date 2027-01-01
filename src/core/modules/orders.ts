@@ -1,8 +1,10 @@
-import { CHANNELS, type Channel, isPlatform, type PayMethod, type Unit } from '../../shared/format';
+import { addDays, CHANNELS, type Channel, isPlatform, type PayMethod, type Unit } from '../../shared/format';
 import { allowed, audit, type Ctx, needs, read, write } from '../method';
 import { computeBill, financialYear, type TaxRate } from '../tax';
 import { AppError, bool, day, id, int, list, none, obj, oneOf, opt, str } from '../validate';
 import { giveBack, myDrawer } from './cash';
+import { checkCredit, dueOfBill } from './credit';
+import { specialPrice } from './customers';
 import { moveStock } from './stock';
 
 export interface OrderRow {
@@ -11,11 +13,13 @@ export interface OrderRow {
   discount_type: 'amount' | 'percent'; discount_value: number; discount_by: number | null; bill_no: string | null; day: string | null; tax_mode: string | null;
   subtotal: number; discount: number; taxable: number; cgst: number; sgst: number; round_off: number; total: number;
   food_cost: number; commission: number; opened_at: number; billed_at: number | null; paid_at: number | null; void_reason: string; workflow: 'restaurant' | 'shop';
+  customer_id: number | null; /** Put on the account when the bill was finished. Never changes. */ credit: number; due_day: string | null;
 }
 export interface OrderLine { id: number; item_id: number; name: string; price: number; gst_bp: number; qty: number; note: string; sent_qty: number; food: string; weight: number | null; rate: number | null; hsn: string; unit: Unit | null; returned: number }
 export interface OrderView extends OrderRow {
   table_name: string | null; staff: string | null; lines: OrderLine[]; rates: TaxRate[]; payments: { method: PayMethod; amount: number }[];
   returns: { id: number; no: string; day: string; total: number; reason: string }[]; refunds: { method: PayMethod; amount: number }[];
+  /** Still owed for this bill today. */ due: number;
 }
 
 const linesOf = (c: Ctx, orderId: number) => c.db.all<OrderLine>(
@@ -59,21 +63,31 @@ export function viewOrder(c: Ctx, orderId: number): OrderView {
   const payments = c.db.all<{ method: PayMethod; amount: number }>('SELECT method, amount FROM payments WHERE order_id = ? ORDER BY id', orderId);
   if (o.status === 'open') {
     const t = totals(c, o, lines);
-    return { ...o, subtotal: t.subtotal, discount: t.discount, taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, round_off: t.roundOff, total: t.total, tax_mode: taxMode(c, o), lines, rates: t.rates, payments, returns: [], refunds: [] };
+    return { ...o, subtotal: t.subtotal, discount: t.discount, taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, round_off: t.roundOff, total: t.total, tax_mode: taxMode(c, o), lines, rates: t.rates, payments, returns: [], refunds: [], due: 0 };
   }
   const rates = c.db.all<TaxRate>('SELECT gst_bp AS gstBp, taxable, cgst, sgst FROM order_taxes WHERE order_id = ? ORDER BY gst_bp', orderId);
   return {
     ...o, lines, rates, payments, returns: c.db.all('SELECT id, no, day, total, reason FROM returns WHERE order_id = ? ORDER BY id', orderId),
     refunds: c.db.all('SELECT method, amount FROM refunds WHERE order_id = ? ORDER BY id', orderId),
+    due: o.status === 'paid' ? dueOfBill(c, o) : 0,
   };
 }
 
-function takePayment(c: Ctx, o: { id: number; channel: Channel; total: number }, payments: { method: PayMethod; amount: number }[]): void {
+type Terms = { due: string | null; override: boolean } | null;
+/** A part with the method 'account' is udhaar: it is not money, so it goes on the bill and not into the payments. */
+function takePayment(c: Ctx, o: { id: number; channel: Channel; total: number; customer_id: number | null }, payments: { method: PayMethod; amount: number }[], terms: Terms = null): void {
   const sum = payments.reduce((s, p) => s + p.amount, 0);
   if (sum !== o.total) throw new AppError('INPUT', 'The payment does not match the bill total.');
   if (payments.some((p) => (p.method === 'platform') !== isPlatform(o.channel))) throw new AppError('INPUT', 'This way of paying does not fit this type of order.');
+  const credit = payments.filter((p) => p.method === 'account').reduce((s, p) => s + p.amount, 0);
+  if (credit > 0) {
+    const due = terms?.due ?? addDays(c.day, c.settings.creditDays);
+    if (due < c.day) throw new AppError('INPUT', 'The due date cannot be in the past.');
+    checkCredit(c, o.customer_id, credit, terms?.override ?? false);
+    c.db.run('UPDATE orders SET credit = ?, due_day = ? WHERE id = ?', credit, due, o.id);
+  }
   for (const p of payments) {
-    if (p.amount > 0) c.db.run('INSERT INTO payments (order_id, method, amount, at, day, staff_id, session_id) VALUES (?,?,?,?,?,?,?)', o.id, p.method, p.amount, c.now.getTime(), c.day, c.user.id, p.method === 'cash' ? myDrawer(c) : null);
+    if (p.method !== 'account' && p.amount > 0) c.db.run('INSERT INTO payments (order_id, method, amount, at, day, staff_id, session_id) VALUES (?,?,?,?,?,?,?)', o.id, p.method, p.amount, c.now.getTime(), c.day, c.user.id, p.method === 'cash' ? myDrawer(c) : null);
   }
   c.db.run("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?", c.now.getTime(), o.id);
 }
@@ -83,7 +97,7 @@ export function addLine(c: Ctx, orderId: number, itemId: number, qty: number, we
   const o = openRow(c, orderId);
   const item = c.db.get<{ name: string; price: number; online_price: number | null; gst_bp: number; sell_by: string; hsn: string }>('SELECT * FROM items WHERE id = ? AND active = 1', itemId);
   if (!item) throw new AppError('NOT_FOUND', 'This dish is not on the menu any more.');
-  const listed = isPlatform(o.channel) ? item.online_price ?? item.price : item.price;
+  const listed = isPlatform(o.channel) ? item.online_price ?? item.price : specialPrice(c, o.customer_id, itemId) ?? item.price;
   if ((item.sell_by === 'weight') !== (weight !== null)) throw new AppError('INPUT', item.sell_by === 'weight' ? `Enter the weight of ${item.name}.` : `${item.name} is sold by the piece.`);
   const price = weight === null ? listed : Math.round((listed * weight) / 1000);
   const same = weight === null ? c.db.get<{ id: number }>("SELECT id FROM order_lines WHERE order_id = ? AND item_id = ? AND price = ? AND note = ''", o.id, itemId, price) : undefined;
@@ -94,7 +108,9 @@ export const openShopSale = (c: Ctx): number =>
   c.db.run("INSERT INTO orders (channel, workflow, opened_at, opened_by) VALUES ('takeaway', 'shop', ?, ?)", c.now.getTime(), c.user.id);
 
 const channel = oneOf(...(Object.keys(CHANNELS) as Channel[]));
-const payment = obj({ method: oneOf('cash', 'upi', 'card', 'platform'), amount: int(0, 1e9) });
+const payment = obj({ method: oneOf('cash', 'upi', 'card', 'platform', 'account'), amount: int(0, 1e9) });
+/** Only for udhaar. Without a date, the days from the settings count. */
+const terms = opt(obj({ due: opt(day), override: bool }));
 const customer = { customerName: str(80), customerPhone: str(20), customerAddress: str(200), customerGstin: str(15), platformRef: str(40) };
 
 export const orders = {
@@ -144,6 +160,25 @@ export const orders = {
       p.customerName, p.customerPhone, p.customerAddress, p.customerGstin.toUpperCase(), p.platformRef, p.discountType, p.discountValue, changed ? c.user.id : o.discount_by, table, o.id);
     return viewOrder(c, o.id);
   }),
+  /** Links a saved customer, or none. Lines with a special price of the old or new customer get the right price. */
+  'orders.setCustomer': write('cashier', obj({ orderId: id, customerId: opt(id) }), (c, p) => {
+    const o = row(c, p.orderId);
+    if (o.status !== 'open' && o.status !== 'billed') throw new AppError('CONFLICT', 'This bill is finished. Its customer cannot change.');
+    if (isPlatform(o.channel)) throw new AppError('CONFLICT', 'Swiggy and Zomato orders have no customer account.');
+    const x = p.customerId === null ? null : c.db.get<{ name: string; phone: string; address: string; gstin: string; active: number }>('SELECT * FROM customers WHERE id = ?', p.customerId);
+    if (x === undefined) throw new AppError('NOT_FOUND', 'This customer no longer exists.');
+    if (x && !x.active) throw new AppError('CONFLICT', `${x.name} is switched off.`);
+    c.db.run('UPDATE orders SET customer_id = ?, customer_name = ?, customer_phone = ?, customer_address = ?, customer_gstin = ? WHERE id = ?', p.customerId, x?.name ?? '', x?.phone ?? '', x?.address ?? '', x?.gstin ?? '', o.id);
+    if (o.status === 'open') {
+      for (const l of c.db.all<{ id: number; item_id: number; weight: number | null; list: number }>('SELECT l.id, l.item_id, l.weight, i.price AS list FROM order_lines l JOIN items i ON i.id = l.item_id WHERE l.order_id = ?', o.id)) {
+        const now = specialPrice(c, p.customerId, l.item_id);
+        if (now === null && specialPrice(c, o.customer_id, l.item_id) === null) continue;
+        const listed = now ?? l.list;
+        c.db.run('UPDATE order_lines SET price = ?, rate = ? WHERE id = ?', l.weight === null ? listed : Math.round((listed * l.weight) / 1000), l.weight === null ? null : listed, l.id);
+      }
+    }
+    return viewOrder(c, o.id);
+  }),
   /** Returns only what the kitchen has not seen yet. */
   'orders.sendToKitchen': write('cashier', obj({ orderId: id }), (c, p) => {
     const o = viewOrder(c, openRow(c, p.orderId).id);
@@ -153,7 +188,7 @@ export const orders = {
     return { orderId: o.id, channel: o.channel, table: o.table_name, customer: o.customer_name, platformRef: o.platform_ref, at: c.now.getTime(), staff: c.user.name, lines: fresh };
   }),
   /** Fixes the bill, takes the ingredients out of stock and, when given, records the payment. */
-  'orders.bill': write('cashier', obj({ orderId: id, payments: opt(list(payment, 5, 1)) }), (c, p) => {
+  'orders.bill': write('cashier', obj({ orderId: id, payments: opt(list(payment, 5, 1)), terms }), (c, p) => {
     const o = openRow(c, p.orderId);
     const lines = linesOf(c, o.id);
     if (!lines.length) throw new AppError('INPUT', 'Add at least one dish first.');
@@ -182,13 +217,13 @@ export const orders = {
       food_cost=?, commission=?, billed_at=?, billed_by=? WHERE id=?`, series, fy, seq, billNo, c.day, taxMode(c, o), t.subtotal, t.discount, t.taxable, t.cgst, t.sgst, t.roundOff, t.total,
       foodCost, Math.round((t.taxable * rate) / 10_000), c.now.getTime(), c.user.id, o.id);
     const payments = platform ? [{ method: 'platform' as const, amount: t.total }] : p.payments;
-    if (payments) takePayment(c, { id: o.id, channel: o.channel, total: t.total }, payments);
+    if (payments) takePayment(c, { id: o.id, channel: o.channel, total: t.total, customer_id: o.customer_id }, payments, p.terms);
     return viewOrder(c, o.id);
   }),
-  'orders.pay': write('cashier', obj({ orderId: id, payments: list(payment, 5, 1) }), (c, p) => {
+  'orders.pay': write('cashier', obj({ orderId: id, payments: list(payment, 5, 1), terms }), (c, p) => {
     const o = row(c, p.orderId);
     if (o.status !== 'billed') throw new AppError('CONFLICT', 'This bill is not waiting for payment.');
-    takePayment(c, o, p.payments);
+    takePayment(c, o, p.payments, p.terms);
     return viewOrder(c, o.id);
   }),
   'orders.discard': write('cashier', obj({ orderId: id }), (c, p) => {
@@ -211,7 +246,7 @@ export const orders = {
     }
     // The payment stays on record, and what was given back is recorded beside it.
     for (const p2 of c.db.all<{ method: PayMethod; amount: number }>('SELECT method, amount FROM payments WHERE order_id = ?', o.id)) giveBack(c, { orderId: o.id, returnId: null, ...p2 });
-    c.db.run("UPDATE orders SET status = 'void', void_reason = ? WHERE id = ?", p.reason, o.id);
+    c.db.run("UPDATE orders SET status = 'void', void_reason = ?, void_at = ?, void_day = ? WHERE id = ?", p.reason, c.now.getTime(), c.day, o.id);
     audit(c, 'bill cancelled', `${o.bill_no}, total ${(o.total / 100).toFixed(2)}: ${p.reason}`);
   }),
   'orders.list': read('cashier', obj({ from: day, to: day, channel: opt(channel), status: opt(oneOf('billed', 'paid', 'void')), search: str(60), offset: int(0) }), (c, p) => {
@@ -220,8 +255,8 @@ export const orders = {
     const args = [p.from, p.to, p.channel, p.status, p.search];
     return {
       total: c.db.value(`SELECT COUNT(*) FROM orders o WHERE ${where}`, ...args),
-      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null; workflow: 'restaurant' | 'shop'; returned: number }>(`
-        SELECT o.id, o.bill_no, o.day, o.billed_at, o.channel, o.status, t.name AS table_name, o.customer_name, o.total, o.workflow,
+      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null; workflow: 'restaurant' | 'shop'; returned: number; credit: number }>(`
+        SELECT o.id, o.bill_no, o.day, o.billed_at, o.channel, o.status, t.name AS table_name, o.customer_name, o.total, o.workflow, o.credit,
           (SELECT group_concat(method) FROM payments WHERE order_id = o.id) AS methods, (SELECT COALESCE(SUM(total), 0) FROM returns WHERE order_id = o.id) AS returned
         FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE ${where} ORDER BY o.billed_at DESC, o.id DESC LIMIT 100 OFFSET ?6`, ...args, p.offset),
     };

@@ -17,6 +17,7 @@ import { Billing } from './screens/Billing';
 import { Bills } from './screens/Bills';
 import { Branches } from './screens/Branches';
 import { Cash } from './screens/Cash';
+import { Customers } from './screens/Customers';
 import { Home } from './screens/Home';
 import { Menu } from './screens/Menu';
 import { Products } from './screens/Products';
@@ -29,10 +30,10 @@ import { SignIn, Welcome } from './screens/Start';
 import { Stock, WasteForm } from './screens/Stock';
 import { Button, Guard, Loading } from './ui';
 
-const SCREENS = { home: 'Today', billing: 'Billing', shop: 'Shop billing', bills: 'Bills and orders', cash: 'Cash', menu: 'Menu and recipes', products: 'Products', stock: 'Stock', purchases: 'Purchases', staff: 'Staff', analysis: 'Analysis', ask: 'Ask', reports: 'Reports', branches: 'Branches', settings: 'Settings' };
+const SCREENS = { home: 'Today', billing: 'Billing', shop: 'Shop billing', bills: 'Bills and orders', cash: 'Cash', customers: 'Customers', menu: 'Menu and recipes', products: 'Products', stock: 'Stock', purchases: 'Purchases', staff: 'Staff', analysis: 'Analysis', ask: 'Ask', reports: 'Reports', branches: 'Branches', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 export type Go = (to: Screen, tab?: string) => void;
-const CASHIER: Screen[] = ['home', 'billing', 'shop', 'bills', 'cash', 'staff'];
+const CASHIER: Screen[] = ['home', 'billing', 'shop', 'bills', 'cash', 'customers', 'staff'];
 const MODULE_OF: Partial<Record<Screen, Module>> = { billing: 'restaurant', menu: 'restaurant', shop: 'shop', products: 'shop', purchases: 'purchases', staff: 'staff', analysis: 'analysis', ask: 'analysis', branches: 'branches' };
 const SHOP_NAMES: Partial<Record<Screen, string>> = { shop: 'Billing', bills: 'Bills' };
 
@@ -95,7 +96,7 @@ function Shell({ status, onLeaveDemo }: { status: UpdateStatus | null; onLeaveDe
         {!online && <p className="strip bad" role="alert">The main PC cannot be reached. Nothing can be saved until it is back.</p>}
         {device.backupProblem && user.role === 'owner' && <p className="strip bad" role="alert">{device.backupProblem}</p>}
         <div className="screen" key={`${at.n}${shop}`}><Guard>
-          {at.screen === 'home' && <Home go={go} />}{at.screen === 'billing' && <Billing />}{at.screen === 'shop' && <ShopBilling />}{at.screen === 'bills' && <Bills />}{at.screen === 'cash' && <Cash />}{at.screen === 'menu' && <Menu />}{at.screen === 'products' && <Products />}{at.screen === 'stock' && <Stock />}{at.screen === 'purchases' && <Purchases />}{at.screen === 'staff' && <Staff />}{at.screen === 'analysis' && <Analysis start={at.tab} />}{at.screen === 'ask' && <Ask />}{at.screen === 'reports' && <Reports />}{at.screen === 'branches' && <Branches />}{at.screen === 'settings' && <Settings status={status} />}
+          {at.screen === 'home' && <Home go={go} />}{at.screen === 'billing' && <Billing />}{at.screen === 'shop' && <ShopBilling />}{at.screen === 'bills' && <Bills />}{at.screen === 'cash' && <Cash />}{at.screen === 'customers' && <Customers start={at.tab} />}{at.screen === 'menu' && <Menu />}{at.screen === 'products' && <Products />}{at.screen === 'stock' && <Stock />}{at.screen === 'purchases' && <Purchases />}{at.screen === 'staff' && <Staff />}{at.screen === 'analysis' && <Analysis start={at.tab} />}{at.screen === 'ask' && <Ask />}{at.screen === 'reports' && <Reports />}{at.screen === 'branches' && <Branches />}{at.screen === 'settings' && <Settings status={status} />}
         </Guard></div>
       </div>
       {waste && <WasteForm onClose={() => setWaste(false)} />}

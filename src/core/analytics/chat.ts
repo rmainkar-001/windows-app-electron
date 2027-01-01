@@ -1,6 +1,7 @@
 import { addDays, bigUnit, CHANNELS, type Channel, count, dayLabel, hourLabel, METHODS, money, percent, qty, rupees, toDate, WEEKDAYS } from '../../shared/format';
 import type { Ctx } from '../method';
 import { allItems, netPrice } from '../modules/menu';
+import { creditReport } from '../modules/credit';
 import { rates } from '../modules/purchasing';
 import { outlook } from './forecast';
 import { menuPerformance, salesInsights } from './insights';
@@ -77,6 +78,11 @@ export function answer(c: Ctx, question: string): Answer {
   const stock = stockRows(c);
   const ingredient = findName(t, stock) ?? (item ? undefined : findLoose(t, stock));
 
+  if (has(t, 'udhar*', 'udhaar*', 'owe*', 'outstanding', 'credit', 'khata', 'overdue', 'उधार', 'उधारी', 'बाकी')) {
+    const r = creditReport(c);
+    if (!r.rows.length) return say('No customer owes you money.');
+    return say(`${r.rows.length} ${r.rows.length === 1 ? 'customer owes' : 'customers owe'} you ${money(r.outstanding)}.${r.overdue ? ` ${money(r.overdue)} of it is past the due date.` : ''}`, { head: ['Customer', 'Owes', 'Overdue'], rows: r.rows.slice(0, 15).map((x) => [x.name, money(x.balance), x.overdue ? money(x.overdue) : '']) });
+  }
   if (has(t, 'supplier*', 'cheapest', 'vendor*') && ingredient) {
     const offers = rates(c).filter((r) => r.ingredient_id === ingredient.id);
     if (!offers.length) return say(`No supplier price is saved for ${ingredient.name}. Add one under Suppliers.`);

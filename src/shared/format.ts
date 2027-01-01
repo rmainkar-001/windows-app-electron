@@ -38,7 +38,7 @@ export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday',
 export const CHANNELS = { dinein: 'Dine-in', takeaway: 'Takeaway', delivery: 'Delivery', swiggy: 'Swiggy', zomato: 'Zomato' } as const;
 export type Channel = keyof typeof CHANNELS;
 export const isPlatform = (c: Channel): boolean => c === 'swiggy' || c === 'zomato';
-export const METHODS = { cash: 'Cash', upi: 'UPI', card: 'Card', platform: 'Swiggy/Zomato' } as const;
+export const METHODS = { cash: 'Cash', upi: 'UPI', card: 'Card', platform: 'Swiggy/Zomato', bank: 'Bank transfer', account: 'Udhaar account' } as const;
 export type PayMethod = keyof typeof METHODS;
 
 export const EXPENSE_CATEGORIES = ['Rent', 'Salaries', 'Electricity', 'Gas', 'Water', 'Repairs', 'Packaging', 'Marketing', 'Licences and fees', 'Other'] as const;

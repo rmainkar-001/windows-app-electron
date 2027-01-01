@@ -24,5 +24,8 @@ export function printSlip(html: string, paper: 80 | 58, printer: string): Promis
     });
   });
 }
+/** A4 on the printer that the person chooses in the Windows print window. */
+export const printPage = (html: string): Promise<void> =>
+  withPage(html, 800, (w) => new Promise((resolve, reject) => { w.webContents.print({ silent: false, printBackground: true }, (ok, reason) => { if (ok || /cancel/i.test(reason)) resolve(); else reject(new Error(reason)); }); }));
 export const toPdf = (html: string): Promise<Buffer> =>
   withPage(html, 800, (w) => w.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true }));

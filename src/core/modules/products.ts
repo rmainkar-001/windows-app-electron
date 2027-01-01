@@ -38,7 +38,7 @@ const product = obj({ id: opt(id), ...shape });
 type Input = ReturnType<typeof product>;
 
 /** Selling above the printed MRP is not allowed in India. MRP includes all taxes. */
-function checkMrp(c: Ctx, p: { name: string; price: number; mrp: number | null; gstBp: number }): void {
+export function checkMrp(c: Ctx, p: { name: string; price: number; mrp: number | null; gstBp: number }): void {
   if (!p.mrp) return;
   const withTax = c.settings.gstScheme === 'regular' && !c.settings.pricesIncludeTax ? Math.round((p.price * (10_000 + p.gstBp)) / 10_000) : p.price;
   if (withTax > p.mrp) throw new AppError('INPUT', `${p.name}: the price with GST is higher than the MRP.`);

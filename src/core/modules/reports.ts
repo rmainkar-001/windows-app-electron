@@ -6,6 +6,7 @@ import { type StockRow, stockRows, suggestPurchases, wasteRisks } from '../analy
 import { gstReport, summarise, type Summary } from '../analytics/summary';
 import { type Ctx, read } from '../method';
 import { AppError, day, int, none, obj, str } from '../validate';
+import { creditReport } from './credit';
 import { allItems, netPrice } from './menu';
 
 const range = obj({ from: day, to: day });
@@ -38,7 +39,7 @@ export function createDueReports(c: Ctx): string[] {
   const last = closed ? c.day : addDays(c.day, -1);
   const made: string[] = [];
   for (let d = first > addDays(last, -30) ? first : addDays(last, -30); d <= last; d = addDays(d, 1)) {
-    if (c.db.get('SELECT 1 FROM daily_reports WHERE day = ?', d) || !c.db.get("SELECT 1 FROM orders WHERE day = ? AND status IN ('billed','paid') UNION ALL SELECT 1 FROM returns WHERE day = ?", d, d)) continue;
+    if (c.db.get('SELECT 1 FROM daily_reports WHERE day = ?', d) || !c.db.get("SELECT 1 FROM orders WHERE day = ? AND status IN ('billed','paid') UNION ALL SELECT 1 FROM returns WHERE day = ? UNION ALL SELECT 1 FROM collections WHERE day = ?", d, d, d)) continue;
     c.db.run('INSERT INTO daily_reports (day, data, created_at) VALUES (?,?,?)', d, JSON.stringify(buildDaily(c, d)), c.now.getTime());
     made.push(d);
   }
@@ -54,6 +55,7 @@ export const reports = {
     // What the last four same weekdays had sold by this time.
     const usual = [7, 14, 21, 28].map((n) => c.db.value("SELECT SUM(taxable) FROM orders WHERE status IN ('billed','paid') AND day = ? AND billed_at <= ?", addDays(c.day, -n), minutes - n * 86_400_000)).filter((x) => x > 0);
     const rows = stockRows(c);
+    const owed = manager ? creditReport(c) : null;
     const risks = manager ? wasteRisks(c) : [];
     return {
       day: c.day, orders: s.orders, sales: manager ? s.netSales : null, averageBill: manager ? s.averageBill : null, unpaid: s.unpaid,
@@ -65,6 +67,7 @@ export const reports = {
       topDishes: s.byItem.filter((i) => i.qty > 0).sort((a, b) => b.qty - a.qty).slice(0, 5).map((i) => ({ name: i.name, qty: i.qty })),
       lowStock: rows.filter((r) => r.state !== 'ok').map((r) => ({ id: r.id, name: r.name, stock: r.stock, unit: r.unit, state: r.state })),
       waste: { count: risks.length, value: risks.reduce((a, r) => a + r.value, 0) },
+      udhaar: owed && { outstanding: owed.outstanding, overdue: owed.overdue, late: owed.rows.filter((r) => r.overdue > 0).length, followUps: owed.followUps.length, over: owed.rows.filter((r) => r.over).length },
       purchasesToSend: manager ? c.db.value("SELECT COUNT(*) FROM purchases WHERE status = 'draft'") : 0,
       working: c.db.value('SELECT COUNT(*) FROM attendance WHERE out_at IS NULL'),
       setup: { dishes: c.db.value('SELECT COUNT(*) FROM items WHERE active = 1'), tables: c.db.value('SELECT COUNT(*) FROM tables WHERE active = 1'), ingredients: rows.length, recipes: c.db.value('SELECT COUNT(DISTINCT item_id) FROM recipes') },

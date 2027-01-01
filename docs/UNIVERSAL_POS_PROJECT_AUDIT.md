@@ -1,6 +1,6 @@
 # Universal POS project audit
 
-1 January 2027, after returns, refunds and cash drawers were added. Based on the code and on test runs, not on what the screens look like.
+1 January 2027, after customers and udhaar were added. Based on the code and on test runs, not on what the screens look like.
 
 - **COMPLETE:** built and covered by tests that passed on Linux. It does not mean proven in a real shop.
 - **PARTIALLY COMPLETE:** works, but parts of the request are missing.
@@ -15,7 +15,7 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | Module | Status | What is missing or must be checked |
 | --- | --- | --- |
 | Architecture, secure IPC | COMPLETE | |
-| Database and migrations | COMPLETE | Migration 3. A copy is made before each upgrade |
+| Database and migrations | COMPLETE | Migration 4. A copy is made before each upgrade |
 | Sign-in with PIN | COMPLETE | |
 | Roles | PARTIALLY COMPLETE | Owner, manager, cashier. No custom roles, accountant or stock manager |
 | Business setup | PARTIALLY COMPLETE | Type, name, GST and owner at the start; numbering, printers and the rest in Settings. Only rupees. Payment methods cannot be chosen |
@@ -35,7 +35,9 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | CGST and SGST | NEEDS VERIFICATION | An accountant must check rates, bill and credit note |
 | IGST, e-invoice, e-way bill | MISSING | |
 | Cash, UPI, card, split payment | COMPLETE | UPI and card are notes by the cashier, not confirmed by a bank |
-| Partial, advance and credit payment, bank transfer, wallet | MISSING | |
+| Credit sale and partial payment | COMPLETE | New |
+| Bank transfer | PARTIALLY COMPLETE | For udhaar payments, not at the billing counter |
+| Advance payment, wallet | MISSING | |
 | Returns and refunds | COMPLETE | New. Loose goods come back as one whole weighing. Swiggy and Zomato refunds stay in their apps |
 | Exchange | PARTIALLY COMPLETE | Done as a return and a new bill, not in one step |
 | Cash drawers | COMPLETE | New. One drawer per person, not per PC |
@@ -50,7 +52,8 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | Products, categories, brand, SKU, several barcodes, MRP, GST, HSN | COMPLETE | |
 | Import from CSV | COMPLETE | No export of the product list |
 | Sizes, colours, models, bundles, images | MISSING | |
-| Retail, wholesale and customer prices | MISSING | One price, plus an online price for restaurants |
+| Customer prices | COMPLETE | New. One special price per product and customer |
+| Retail and wholesale price lists | MISSING | |
 | Serial number, IMEI, warranty | MISSING | |
 | Batches and expiry | PARTIALLY COMPLETE | An expiry date per purchase and warnings. No choice of batch when selling |
 | Stock in, out, count, wastage, history, value | COMPLETE | |
@@ -64,8 +67,11 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | Suppliers, orders, price comparison, suggestions | COMPLETE | |
 | Goods received | PARTIALLY COMPLETE | Less than ordered can be received, but the rest cannot follow on the same order |
 | Purchase returns, supplier payments and dues | MISSING | |
-| Customers | PARTIALLY COMPLETE | Only name, phone, address and GSTIN on a bill |
-| Customer list, credit (udhaar), limits, statements | MISSING | |
+| Customer list, groups, history | COMPLETE | New. A group is only a label, without own prices |
+| Udhaar, limits, due dates, overdue | COMPLETE | New |
+| Collecting payments, receipts, ledger | COMPLETE | New |
+| Statements as PDF, print, CSV | NEEDS VERIFICATION | The layout and the numbers are tested. Saving and printing through the Windows dialogs were not |
+| Reminders | COMPLETE | Inside the app. No SMS or WhatsApp |
 
 ## Industries
 
@@ -73,11 +79,11 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | --- | --- | --- |
 | Restaurant | COMPLETE | Swiggy and Zomato orders are entered by hand |
 | Cafe, bakery | COMPLETE | |
-| Supermarket, grocery, general, retail | PARTIALLY COMPLETE | Batches, scale labels, udhaar |
+| Supermarket, grocery, general, retail | PARTIALLY COMPLETE | Batches, scale labels |
 | Clothing | PARTIALLY COMPLETE | Sizes, colours, labels |
 | Electronics, mobile | PARTIALLY COMPLETE | Serial numbers, IMEI, warranty, repairs |
 | Furniture, automobile | PARTIALLY COMPLETE | Quotations, advances, delivery, installation |
-| Hardware, wholesale, distribution | PARTIALLY COMPLETE | Price lists, credit, challans, IGST |
+| Hardware, wholesale, distribution | PARTIALLY COMPLETE | Price lists, challans, IGST |
 | Service centre | PARTIALLY COMPLETE | Only the sale of parts. No job cards |
 
 ## Counters, branches, analysis
@@ -100,7 +106,8 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 | --- | --- | --- |
 | Daily, product, category, stock, GST, expenses, returns | COMPLETE | PDF for the daily report, CSV for the others |
 | Cash difference per person | COMPLETE | New |
-| Customer, supplier and outstanding reports | MISSING | |
+| Customer and outstanding reports | COMPLETE | New |
+| Supplier and purchase reports | PARTIALLY COMPLETE | Totals in the supplier list |
 
 ## Windows and safety
 
@@ -117,5 +124,5 @@ Nothing is known to be BROKEN today. One item was broken on real Windows at the 
 ## Most important next
 
 1. Green CI on real Windows, a real printer, a real scanner, and an accountant's check.
-2. Customer list and udhaar.
-3. Discount on one item, then batches, serial numbers and sizes.
+2. Discount on one item.
+3. Batches, serial numbers and sizes, supplier dues, IGST.

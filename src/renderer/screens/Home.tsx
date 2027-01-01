@@ -14,6 +14,8 @@ export function Home({ go }: { go: Go }) {
     manager && !inShop() && d.setup.dishes > 0 && !d.setup.ingredients && { text: 'Add your ingredients, so stock and food cost can be tracked', to: 'stock' as const },
     manager && !inShop() && d.setup.ingredients > 0 && d.setup.recipes < d.setup.dishes && { text: `Add recipes: ${d.setup.dishes - d.setup.recipes} of ${d.setup.dishes} dishes have none, so profit is incomplete`, to: 'menu' as const },
     d.unpaid.count > 0 && { text: `${d.unpaid.count} unpaid today, ${money(d.unpaid.total)}`, to: 'bills' as const },
+    !!d.udhaar?.followUps && { text: `Ask ${d.udhaar.followUps} ${d.udhaar.followUps === 1 ? 'customer' : 'customers'} for udhaar today`, to: 'customers' as const, tab: 'udhaar' },
+    !!d.udhaar?.overdue && { text: `${money(d.udhaar.overdue)} udhaar is overdue, from ${d.udhaar.late} ${d.udhaar.late === 1 ? 'customer' : 'customers'}`, to: 'customers' as const, tab: 'udhaar' },
     d.purchasesToSend > 0 && { text: `${d.purchasesToSend} purchase ${d.purchasesToSend === 1 ? 'order is' : 'orders are'} ready to send`, to: 'purchases' as const },
     d.waste.count > 0 && { text: `${d.waste.count} ${t('ingredients')} may go to waste, worth ${rupees(d.waste.value)}`, to: 'analysis' as const, tab: 'waste' },
   ].filter((x) => !!x);
@@ -26,6 +28,7 @@ export function Home({ go }: { go: Go }) {
         {d.averageBill !== null && <Figure label="Average bill" value={rupees(d.averageBill)} />}
         {d.profitBeforeExpenses !== null && <Figure label="Left after ingredients" value={rupees(d.profitBeforeExpenses)} note="before rent, pay and other expenses" bad={d.profitBeforeExpenses < 0} />}
         {d.expectedToday !== null && <Figure label="Expected today" value={rupees(d.expectedToday)} note={`Tomorrow about ${rupees(d.expectedTomorrow ?? 0)}`} />}
+        {!!d.udhaar?.outstanding && <Figure label="Customers owe you" value={rupees(d.udhaar.outstanding)} note={d.udhaar.over ? `${d.udhaar.over} above the limit` : undefined} />}
         <Figure label="Clocked in" value={count(d.working)} />
       </div>
       {todo.length > 0 && <Panel title="Needs attention"><ul className="todo">{todo.map((x) => <li key={x.text}><button type="button" onClick={() => go(x.to, 'tab' in x ? x.tab : undefined)}>{x.text}</button></li>)}</ul></Panel>}

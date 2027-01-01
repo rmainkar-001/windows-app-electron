@@ -132,8 +132,8 @@ export function fillDemo(service: Service, now = new Date()): void {
         const blank = { orderId, customerName: '', customerPhone: '', customerAddress: '', customerGstin: '', platformRef: '', tableId: null };
         if (channel === 'swiggy' || channel === 'zomato') service.call(c, 'orders.update', { ...blank, platformRef: String(100000 + Math.floor(rnd() * 899999)), discountType: 'amount', discountValue: 0 });
         else if (rnd() < 0.05) service.call(c, 'orders.update', { ...blank, discountType: 'percent', discountValue: 1000 });
-        const bill = service.call(c, 'orders.bill', { orderId, payments: null });
-        if (bill.status === 'billed') { const p = rnd(); service.call(c, 'orders.pay', { orderId, payments: [{ method: p < 0.58 ? 'upi' : p < 0.88 ? 'cash' : 'card', amount: bill.total }] }); }
+        const bill = service.call(c, 'orders.bill', { orderId, payments: null, terms: null });
+        if (bill.status === 'billed') { const p = rnd(); service.call(c, 'orders.pay', { orderId, payments: [{ method: p < 0.58 ? 'upi' : p < 0.88 ? 'cash' : 'card', amount: bill.total }], terms: null }); }
       }
       for (const [name, q] of used) recent.set(name, (recent.get(name) ?? q) * 0.7 + q * 0.3);
       if (rnd() < 0.3 && !isToday) {

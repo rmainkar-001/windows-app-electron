@@ -23,6 +23,18 @@
 
 Scanners must work like a keyboard and send Enter after the code. That is how most USB scanners arrive. **No real scanner has been tested yet**, only very fast key presses.
 
+## Udhaar
+
+1. **Payment (F10) > Udhaar.** Find the customer by name or phone, or add a new one.
+2. Enter what is paid now, if anything, and the due date. The rest goes on the account.
+3. Later: **Customers > Take payment.** Print the receipt.
+4. **Customers**, then the name: account, bills, special prices and reminders. Save the statement as PDF or for Excel, or print it.
+5. **Customers > Udhaar** shows who owes, and what is overdue.
+
+- Cash sales need no customer.
+- Above the limit the app stops. To let the owner allow it, hold the bill (F4), sign in as owner and open it again.
+- A wrong receipt is cancelled under **Payments received**. It stays in the list.
+
 ## Returns
 
 1. Open **Bills** and the bill, then **Return items**. This needs a manager.
