@@ -1,7 +1,8 @@
 # MyWindowsApp
 
-An Electron + React desktop app for Windows 10 and 11 that updates itself from GitHub Releases and restores the previous version when an update does not work.
+A restaurant management app for Windows 10 and 11, made with Electron, React and SQLite. It works offline, updates itself from GitHub Releases, and restores the previous version when an update does not work.
 
+- [Using the restaurant app](docs/RESTAURANT.md)
 - [How it works and why it is built this way](docs/ARCHITECTURE.md)
 - [Going live: keys, signing, costs, SmartScreen](docs/RELEASING.md)
 
@@ -13,6 +14,7 @@ You need Windows 10/11 (64-bit), [Node.js 22 or newer](https://nodejs.org) and G
 npm ci
 npm start           # run from source (updates are off in this mode)
 npm test            # unit tests
+npm run test:screens # clicks through every screen of the app
 npm run test:e2e    # builds, installs, updates and rolls back real copies of the app (several minutes)
 npm run dist        # creates release\my-windows-app-1.0.0-setup.exe
 ```
@@ -40,7 +42,6 @@ For every later version: edit `RELEASE_NOTES.md` and commit all your changes, ru
 
 | Change | Where |
 | --- | --- |
-| Features | `src/main/notes.ts` and `src/renderer/Notes.tsx` are a sample. Replace them. |
 | App name and ID | `scripts/channels.cjs`, `productName` in `package.json`, `appName` in `update.config.json`, the title in `src/renderer/index.html`. Do this **before** the first release: changing them later creates a separate app that existing users will not be updated to. |
 | Icon | `build/icon.ico` |
 | Update server | `manifestUrl` in `update.config.json`. Any HTTPS file host works. |
@@ -49,6 +50,8 @@ For every later version: edit `RELEASE_NOTES.md` and commit all your changes, ru
 
 ```
 src/updater/     Update engine. No Electron code, so it is fully testable.
+src/core/        Restaurant rules, database, analysis. No Electron code.
+src/net/         Encrypted connection between PCs in one restaurant.
 src/main/        Electron main process: index.ts chooses between app and supervisor mode.
 src/preload/     The only bridge between the page and the main process.
 src/renderer/    React interface.

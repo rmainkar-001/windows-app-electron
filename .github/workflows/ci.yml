@@ -26,6 +26,12 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Click through every screen
+        if: runner.os == 'Windows'
+        run: npm run test:screens
+      - name: Click through every screen
+        if: runner.os == 'Linux'
+        run: xvfb-run -a -s "-screen 0 1400x900x24" npm run test:screens
       - name: Install, update, and roll back real builds
         if: runner.os == 'Windows'
         run: npm run test:e2e

@@ -15,12 +15,14 @@
     "build": "node scripts/clean.mjs && tsc -p tsconfig.main.json && vite build && node scripts/bake-config.mjs",
     "start": "npm run build && electron .",
     "test": "vitest run",
+    "test:screens": "npm run build && node tests/e2e/screens.mjs",
     "test:e2e": "node tests/e2e/run.mjs",
     "dist": "npm run build && electron-builder --config electron-builder.config.cjs --win nsis --x64 --publish never",
     "keys:generate": "node scripts/generate-keys.mjs",
     "manifest": "node scripts/make-manifest.mjs"
   },
   "devDependencies": {
+    "@fontsource/mukta": "^6.0.0",
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

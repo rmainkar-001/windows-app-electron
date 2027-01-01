@@ -1,18 +1,28 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { AppApi, UpdateStatus } from '../shared/types';
 
+const ask = (channel: string) => (value?: unknown) => ipcRenderer.invoke(channel, value) as Promise<never>;
+
 const api: AppApi = {
-  getStatus: () => ipcRenderer.invoke('updates:status'),
+  call: (method, params) => ipcRenderer.invoke('api:call', { method, params }),
+  sync: ask('api:sync'), people: ask('api:people'), logout: ask('api:logout'),
+  login: (staffId, pin) => ipcRenderer.invoke('api:login', { staffId, pin }),
+
+  device: ask('device:get'), startMain: ask('device:main'), startDemo: ask('device:demo'), leave: ask('device:leave'),
+  setUp: ask('device:setup'), saveDevice: ask('device:save'), setSharing: ask('device:share'), sharingDetails: ask('device:sharing'),
+  connect: (address, code) => ipcRenderer.invoke('device:connect', { address, code }),
+
+  printBill: ask('print:bill'), printKitchen: ask('print:kitchen'), saveReport: ask('report:save'),
+  saveFile: (name, text) => ipcRenderer.invoke('file:save', { name, text }),
+  chooseBackupFolder: ask('backup:folder'), backUpNow: ask('backup:now'), restoreBackup: ask('backup:restore'),
+  branches: ask('branches:list'), chooseBranchFolder: ask('branches:folder'), leaveBranchFolder: ask('branches:leave'),
+
+  getStatus: ask('updates:status'), checkForUpdates: ask('updates:check'), installUpdate: ask('updates:install'), openLogs: ask('updates:logs'),
   onStatus: (listener) => {
     const handler = (_e: IpcRendererEvent, status: UpdateStatus) => listener(status);
     ipcRenderer.on('updates:status', handler);
     return () => { ipcRenderer.removeListener('updates:status', handler); };
   },
-  checkForUpdates: () => ipcRenderer.invoke('updates:check'),
-  installUpdate: () => ipcRenderer.invoke('updates:install'),
-  openLogs: () => ipcRenderer.invoke('updates:logs'),
-  loadNotes: () => ipcRenderer.invoke('notes:load'),
-  saveNotes: (text) => ipcRenderer.invoke('notes:save', text),
   reportReady: () => ipcRenderer.send('app:ready'),
 };
 

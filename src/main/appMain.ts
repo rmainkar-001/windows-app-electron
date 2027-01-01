@@ -8,7 +8,8 @@ import { verifyAuthenticode } from '../updater/authenticode';
 import { createLogger } from '../updater/logger';
 import { PROBE_FLAG, SUPERVISOR_FLAG, TOKEN_FLAG, UpdateStore } from '../updater/transaction';
 import { UpdateManager } from '../updater/updateManager';
-import { registerNotes } from './notes';
+import { registerApp } from './ipc';
+import { Host } from './host';
 import { arg, config, setResume, updatesRoot } from './paths';
 
 const FIRST_CHECK_MS = 10_000;
@@ -60,11 +61,21 @@ export async function start(): Promise<void> {
     return app.exit(0);
   }
 
+  const host = new Host(log, probe);
+  try {
+    await host.start(); // opens and, after an update, upgrades the data
+  } catch (e) {
+    log('error', 'data.failed', { error: String(e) });
+    host.stop();
+    if (!token) dialog.showErrorBox(app.getName(), 'Your restaurant data could not be opened. Nothing was deleted. Restart the PC and try again. If it still fails, keep the update log and ask for help before reinstalling.');
+    return app.exit(1); // after an update, this brings the previous version back
+  }
+
   const page = join(__dirname, '..', 'renderer', 'index.html');
   const pageUrl = pathToFileURL(page).href;
   const window = new BrowserWindow({
-    width: 960, height: 680, minWidth: 640, minHeight: 480, show: false, title: app.getName(),
-    webPreferences: { preload: join(__dirname, '..', 'preload', 'index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false },
+    width: 1280, height: 800, minWidth: 1000, minHeight: 600, backgroundColor: '#e9eef0', show: false, title: app.getName(),
+    webPreferences: { preload: join(__dirname, '..', 'preload', 'index.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false },
   });
   window.removeMenu();
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -85,11 +96,12 @@ export async function start(): Promise<void> {
   let quitting = false;
   const applyAndQuit = async (mode: 'restart' | 'quit'): Promise<boolean> => {
     const ok = await updates.apply(mode);
-    if (ok) { quitting = true; app.exit(0); }
+    if (ok) { quitting = true; host.stop(); app.exit(0); }
     return ok;
   };
 
-  registerNotes(handle);
+  const stopTimers = registerApp({ host, handle, window, log, quiet: probe });
+  app.on('will-quit', () => { stopTimers(); host.stop(); });
   handle('updates:status', () => updates.status);
   handle('updates:check', () => updates.check(true));
   handle('updates:install', () => applyAndQuit('restart'));
@@ -100,7 +112,7 @@ export async function start(): Promise<void> {
   ipcMain.once('app:ready', (e) => {
     if (!trusted(e)) return;
     void updates.markHealthy(token).then(() => {
-      if (probe) return setTimeout(() => app.exit(0), 1000);
+      if (probe) return setTimeout(() => { host.stop(); app.exit(0); }, 1000);
       setTimeout(() => void updates.cleanUp().then(schedule), FIRST_CHECK_MS);
       return undefined;
     });

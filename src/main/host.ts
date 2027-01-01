@@ -1,0 +1,261 @@
+import { randomUUID } from 'node:crypto';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import type { Server } from 'node:https';
+import { join } from 'node:path';
+import { app, safeStorage } from 'electron';
+import { type BranchSummary, branchFile, branchSummary, readBranch } from '../core/branches';
+import { checkBackup } from '../core/db';
+import { fillDemo } from '../core/demo';
+import type { User } from '../core/method';
+import { PROTOCOL, type Reply, Service } from '../core/service';
+import { AppError } from '../core/validate';
+import { createCode, DEFAULT_PORT, LanClient, localAddresses, readCode, showCode, startLanServer } from '../net/lan';
+import { isoDay } from '../shared/format';
+import type { DeviceSettings, Mode } from '../shared/types';
+import type { Logger } from '../updater/logger';
+
+interface Saved extends DeviceSettings { mode: Mode; share: boolean; address: string; code: string; branchId: string; branchFolder: string }
+const DEFAULTS: Saved = { mode: 'unset', share: false, address: '', code: '', branchId: '', branchFolder: '', receiptPrinter: '', kitchenPrinter: '', paper: 80, printBill: true, printKitchen: true, backupFolder: '' };
+const KEEP_BACKUPS = 30;
+
+/** What this PC is: the main PC with the data, a counter PC, or a look around with sample data. */
+export class Host {
+  readonly #file = join(app.getPath('userData'), 'device.json');
+  readonly #dataFile = join(app.getPath('userData'), 'data', 'restaurant.db');
+  readonly #backups = join(app.getPath('userData'), 'backups');
+  saved: Saved;
+  service: Service | null = null;
+  #client: LanClient | null = null;
+  #server: Server | null = null;
+  #token: string | null = null;
+  user: User | null = null;
+  backupProblem: string | null = null;
+  shareProblem: string | null = null;
+  branchProblem: string | null = null;
+  #branchRevision = 0;
+
+  constructor(private readonly log: Logger, private readonly quiet: boolean) {
+    let saved: Partial<Saved> = {};
+    try { saved = JSON.parse(readFileSync(this.#file, 'utf8')) as Partial<Saved>; } catch { /* first start */ }
+    this.saved = { ...DEFAULTS, ...saved };
+  }
+  save(change: Partial<Saved>): void {
+    this.saved = { ...this.saved, ...change };
+    mkdirSync(app.getPath('userData'), { recursive: true });
+    writeFileSync(`${this.#file}.tmp`, JSON.stringify(this.saved, null, 2));
+    renameSync(`${this.#file}.tmp`, this.#file);
+  }
+  /** The connection code is a password, so Windows encrypts it for this user account. */
+  #lock = (code: string) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(code).toString('base64')}` : `raw:${code}`);
+  #unlock(): string {
+    const [kind, value = ''] = [this.saved.code.slice(0, 4), this.saved.code.slice(4)];
+    try { return kind === 'enc:' ? safeStorage.decryptString(Buffer.from(value, 'base64')) : value; } catch { return ''; }
+  }
+
+  async start(): Promise<void> {
+    this.stop();
+    if (this.saved.mode === 'main') {
+      this.service = new Service(this.#dataFile, (event, data) => this.log('error', event, data));
+      if (!this.quiet) { this.dailyBackup(); await this.#share(); }
+    } else if (this.saved.mode === 'demo') this.#openDemo();
+    else if (this.saved.mode === 'counter') this.#client = new LanClient(this.saved.address, DEFAULT_PORT, this.#unlock());
+  }
+  stop(): void {
+    this.#server?.closeAllConnections();
+    this.#server?.close();
+    this.#client?.close();
+    this.service?.close();
+    this.#server = null; this.#client = null; this.service = null; this.#token = null; this.user = null;
+  }
+  async #share(): Promise<void> {
+    this.shareProblem = null;
+    if (!this.saved.share || !this.service) return;
+    const service = this.service;
+    try {
+      this.#server = await startLanServer({ port: DEFAULT_PORT, code: this.#unlock(), handle: (r) => service.handle(r) });
+    } catch (e) {
+      this.log('error', 'share.failed', { error: String(e) });
+      this.shareProblem = 'Other PCs cannot connect, because another program uses the same network port. Restart this PC.';
+    }
+  }
+  #openDemo(): void {
+    const dir = join(app.getPath('userData'), 'demo');
+    const file = join(dir, `sample-${isoDay(new Date())}.db`);
+    const fresh = !existsSync(file);
+    if (fresh) rmSync(dir, { recursive: true, force: true }); // so the sample always ends today
+    this.service = new Service(file, (event, data) => this.log('error', event, data));
+    if (this.service.needsSetup) { fillDemo(this.service); this.service.createReports(); }
+    const owner = this.service.db.get<User>("SELECT id, name, role FROM staff WHERE role = 'owner'")!;
+    this.#token = this.service.startSession(owner.id);
+    this.user = { ...owner };
+  }
+
+  async call(method: string, params: unknown): Promise<Reply> {
+    const request = { token: this.#token, method, params, requestId: randomUUID(), protocol: PROTOCOL };
+    const reply = this.service ? this.service.handle(request) : this.#client ? await this.#client.call(request)
+      : { ok: false as const, code: 'SETUP', message: 'Set up this PC first.', revision: 0 };
+    if (reply.ok && (method === 'auth.login' || method === 'setup.create')) {
+      const { token, user } = reply.result as { token: string; user: User }; // the page never sees the token
+      this.#token = token;
+      this.user = user;
+      return { ...reply, result: { user } };
+    }
+    if (method === 'auth.logout' || (!reply.ok && reply.code === 'LOGIN' && method !== 'auth.login')) { this.#token = null; this.user = null; }
+    return reply;
+  }
+  requireOwner(): void {
+    const current = this.service?.userOf(this.#token);
+    if (this.saved.mode === 'main' && current?.role !== 'owner') throw new AppError('FORBIDDEN', 'Only the owner can do this.');
+  }
+
+  async startMain(): Promise<void> { this.#mustBeFree(); this.save({ mode: 'main' }); await this.start(); }
+  async startDemo(): Promise<void> { this.#mustBeFree(); this.save({ mode: 'demo' }); await this.start(); }
+  #mustBeFree(): void { if (this.saved.mode === 'main' || this.saved.mode === 'counter') throw new AppError('CONFLICT', 'This PC is already set up.'); }
+  async connect(address: string, typed: string): Promise<void> {
+    this.#mustBeFree();
+    const code = readCode(typed);
+    if (!/^[A-Za-z0-9.-]{1,100}$/.test(address)) throw new AppError('INPUT', 'Enter the address shown on the main PC, for example 192.168.1.20.');
+    if (!code) throw new AppError('INPUT', 'The connection code has 20 letters and numbers. Check it on the main PC.');
+    const client = new LanClient(address, DEFAULT_PORT, code, 4000);
+    const reply = await client.call({ token: null, method: 'auth.people', params: {}, requestId: randomUUID(), protocol: PROTOCOL });
+    client.close();
+    if (!reply.ok) throw new AppError('OFFLINE', reply.code === 'OFFLINE' ? 'No connection. Check the address and the code, that the app is open on the main PC, and that Windows Firewall there allows this app on private networks.' : reply.message);
+    this.save({ mode: 'counter', address, code: this.#lock(code) });
+    await this.start();
+  }
+  async leave(): Promise<void> {
+    this.requireOwner();
+    this.stop();
+    this.save({ mode: 'unset', share: false, address: '', code: '' }); // the data file stays on the PC
+  }
+  async setSharing(on: boolean): Promise<void> {
+    this.requireOwner();
+    if (this.saved.mode !== 'main') throw new AppError('CONFLICT', 'Only the main PC can be shared.');
+    this.#server?.closeAllConnections();
+    this.#server?.close();
+    this.#server = null;
+    this.save({ share: on, code: on ? this.#lock(createCode()) : '' }); // a new code each time locks old PCs out
+    await this.#share();
+    if (this.shareProblem) throw new AppError('CONFLICT', this.shareProblem);
+  }
+  sharingDetails(): { addresses: string[]; code: string } {
+    this.requireOwner();
+    return { addresses: localAddresses(), code: showCode(this.#unlock()) };
+  }
+
+  #ownSummary(): BranchSummary | null {
+    const s = this.service;
+    const owner = s?.db.get<User>("SELECT id, name, role FROM staff WHERE role = 'owner' AND active = 1 ORDER BY id");
+    return s && owner ? branchSummary(s.context(owner), this.saved.branchId || 'this') : null;
+  }
+  /** Saves this branch's figures in the shared folder, when something changed. */
+  publishBranch(force = false): void {
+    const { branchFolder, mode } = this.saved;
+    if (mode !== 'main' || !this.service || !branchFolder || (!force && this.#branchRevision === this.service.db.revision)) return;
+    const { revision } = this.service.db;
+    const summary = this.#ownSummary();
+    if (!summary) return;
+    const file = join(branchFolder, branchFile(summary.id));
+    try {
+      writeFileSync(`${file}.tmp`, JSON.stringify(summary));
+      renameSync(`${file}.tmp`, file);
+      this.#branchRevision = revision;
+      this.branchProblem = null;
+    } catch (e) {
+      this.log('error', 'branch.failed', { error: String(e) });
+      this.branchProblem = `This branch could not save its figures to ${branchFolder}. Check that the folder is available.`;
+    }
+  }
+  branches(): BranchSummary[] {
+    const user = this.service?.userOf(this.#token);
+    if (!this.service) throw new AppError('CONFLICT', 'Open this screen on the main PC of the branch.');
+    if (!user || user.role === 'cashier') throw new AppError('FORBIDDEN', 'Only a manager can do this.');
+    const own = this.#ownSummary();
+    if (!own) return [];
+    if (this.saved.mode === 'demo') return sampleBranches(own);
+    const folder = this.saved.branchFolder;
+    if (!folder) return [own];
+    let names: string[] = [];
+    try { names = readdirSync(folder); } catch {
+      this.branchProblem = `The shared folder ${folder} is not available, so other branches are missing.`;
+      return [own];
+    }
+    const others = names.flatMap((name) => {
+      if (name === branchFile(own.id)) return [];
+      const b = readBranch(folder, name);
+      return b ? [b] : [];
+    });
+    return [own, ...others.sort((a, b) => a.branch.localeCompare(b.branch))];
+  }
+  setBranchFolder(folder: string): void {
+    this.requireOwner();
+    if (this.saved.mode !== 'main') throw new AppError('CONFLICT', 'Choose the folder on the main PC of the branch.');
+    if (!folder && this.saved.branchFolder) rmSync(join(this.saved.branchFolder, branchFile(this.saved.branchId)), { force: true });
+    this.save({ branchFolder: folder, branchId: this.saved.branchId || randomUUID() });
+    this.branchProblem = null;
+    this.publishBranch(true);
+    if (this.branchProblem) { const problem = this.branchProblem; this.save({ branchFolder: '' }); this.branchProblem = null; throw new AppError('CONFLICT', problem); }
+  }
+
+  get lastBackup(): string | null {
+    const all = existsSync(this.#backups) ? readdirSync(this.#backups).filter((f) => /^\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort() : [];
+    return all.at(-1)?.slice(0, 10) ?? null;
+  }
+  /** Once a day by itself: a copy on this PC and, if chosen, one in a second folder. */
+  dailyBackup(force = false): string | null {
+    if (this.saved.mode !== 'main' || !this.service || this.service.needsSetup) return null;
+    const name = `${isoDay(new Date())}.db`;
+    const file = join(this.#backups, name);
+    if (!force && existsSync(file)) return null;
+    try {
+      this.service.db.backupTo(`${file}.tmp`);
+      renameSync(`${file}.tmp`, file);
+      for (const old of readdirSync(this.#backups).filter((f) => /^\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort().slice(0, -KEEP_BACKUPS)) rmSync(join(this.#backups, old));
+      this.backupProblem = null;
+    } catch (e) {
+      this.log('error', 'backup.failed', { error: String(e) });
+      this.backupProblem = 'The last backup failed. Check that the disk is not full.';
+      return null;
+    }
+    if (this.saved.backupFolder) {
+      try { copyFileSync(file, join(this.saved.backupFolder, `restaurant-backup-${name}`)); return this.saved.backupFolder; } catch (e) {
+        this.log('error', 'backup.copy-failed', { error: String(e) });
+        this.backupProblem = `The backup could not be copied to ${this.saved.backupFolder}. Check that the drive is connected.`;
+      }
+    }
+    return this.#backups;
+  }
+  /** Replaces all data. The current file is kept next to it. */
+  async restore(from: string): Promise<void> {
+    this.requireOwner();
+    if (this.saved.mode !== 'main') throw new AppError('CONFLICT', 'Restore on the main PC.');
+    checkBackup(from);
+    this.stop();
+    const aside = this.#dataFile.replace(/\.db$/, `-before-restore-${Date.now()}.db`);
+    if (existsSync(this.#dataFile)) renameSync(this.#dataFile, aside);
+    for (const s of ['-wal', '-shm']) rmSync(this.#dataFile + s, { force: true });
+    try {
+      copyFileSync(from, this.#dataFile);
+      await this.start();
+    } catch (e) {
+      this.stop();
+      rmSync(this.#dataFile, { force: true });
+      if (existsSync(aside)) copyFileSync(aside, this.#dataFile);
+      await this.start();
+      throw e;
+    }
+  }
+}
+
+/** Two invented branches next to the sample restaurant, so the comparison can be tried out. */
+function sampleBranches(own: BranchSummary): BranchSummary[] {
+  const like = (id: string, branch: string, size: number, cost: number): BranchSummary => ({
+    ...own, id, branch, lowStock: Math.round(own.lowStock * size), days: own.days.map((d) => {
+      const scale = (v: number) => Math.round(v * size);
+      const foodCost = Math.round(d.foodCost * size * cost);
+      const x = { ...d, sales: scale(d.sales), orders: scale(d.orders), foodCost, waste: scale(d.waste), commission: scale(d.commission), expenses: scale(d.expenses) };
+      return { ...x, profit: x.sales - foodCost - x.waste - scale(d.stockDifference) - x.commission - x.expenses, stockDifference: scale(d.stockDifference) };
+    }),
+  });
+  return [{ ...own, branch: own.branch || 'Main branch' }, like('sample-2', 'Station Road (sample)', 0.7, 1.25), like('sample-3', 'College Road (sample)', 1.2, 0.95)];
+}

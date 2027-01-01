@@ -1,0 +1,104 @@
+import { type FormEvent, useEffect, useState } from 'react';
+import type { Setup, User } from '../../shared/types';
+import { ask, attempt, refreshDevice, set, useBusy, useStore } from '../api';
+import { Button, Field, Select } from '../ui';
+
+/** First start: choose what this PC is for. */
+export function Welcome() {
+  const [step, setStep] = useState<'choose' | 'connect'>('choose');
+  const [address, setAddress] = useState('');
+  const [code, setCode] = useState('');
+  const [busy, run] = useBusy();
+  const go = (action: () => Promise<unknown>) => run(async () => { await action(); await refreshDevice(); });
+  if (step === 'connect') {
+    return (
+      <Centre title="Connect to the main PC" text="On the main PC, open Settings, then Counter PCs. It shows the address and the code.">
+        <form className="form" onSubmit={(e) => { e.preventDefault(); void go(async () => ask(window.api.connect(address.trim(), code))); }}>
+          <Field label="Address" placeholder="192.168.1.20" value={address} onChange={(e) => setAddress(e.target.value)} autoFocus wide />
+          <Field label="Connection code" value={code} onChange={(e) => setCode(e.target.value)} wide />
+          <div className="wide actions"><Button onClick={() => setStep('choose')}>Back</Button><Button kind="main" type="submit" disabled={busy}>Connect</Button></div>
+        </form>
+      </Centre>
+    );
+  }
+  return (
+    <Centre title="Set up this PC" text="Your data stays on your own PC. Billing works without internet.">
+      <div className="choices">
+        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>Start my restaurant</strong><span>This PC keeps the bills, stock and staff data.</span></button>
+        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo()))}><strong>Look around with sample data</strong><span>A sample restaurant with 90 days of sales. You can start your own later.</span></button>
+        <button type="button" disabled={busy} onClick={() => setStep('connect')}><strong>Use as a second billing counter</strong><span>Works on the data of the main PC in the same restaurant.</span></button>
+      </div>
+    </Centre>
+  );
+}
+const Centre = ({ title, text, children }: { title: string; text?: string; children: React.ReactNode }) =>
+  <main className="centre"><div className="card"><h1>{title}</h1>{text && <p className="muted">{text}</p>}{children}</div></main>;
+
+/** Setup for a new restaurant, and sign-in for everyone afterwards. */
+export function SignIn() {
+  const [info, setInfo] = useState<{ needsSetup: boolean; restaurant: string; people: User[] } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const mode = useStore((s) => s.device?.mode);
+  const load = () => { setProblem(null); ask(window.api.people()).then(setInfo, (e: Error) => setProblem(e.message)); };
+  useEffect(load, []);
+  const back = async () => { if (await attempt(() => ask(window.api.leave()))) await refreshDevice(); };
+  if (problem) return <Centre title="No connection" text={problem}><div className="actions"><Button kind="main" onClick={load}>Try again</Button>{mode === 'counter' && <Button onClick={() => void back()}>Set up this PC again</Button>}</div></Centre>;
+  if (!info) return <Centre title="Opening…">{null}</Centre>;
+  return info.needsSetup ? <NewRestaurant /> : <Login restaurant={info.restaurant} people={info.people} />;
+}
+
+function NewRestaurant() {
+  const [f, setF] = useState({ restaurantName: '', ownerName: '', pin: '', again: '', gstScheme: 'unregistered' as Setup['gstScheme'], gstin: '', tables: '8' });
+  const [busy, run] = useBusy();
+  const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const [wrong, setWrong] = useState('');
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (f.pin !== f.again) { setWrong('The two PINs are not the same.'); return; }
+    setWrong('');
+    void run(async () => {
+      const tables = Array.from({ length: Math.min(Math.max(Math.floor(Number(f.tables)) || 0, 0), 100) }, (_, i) => String(i + 1));
+      const { user } = await ask(window.api.setUp({ restaurantName: f.restaurantName, ownerName: f.ownerName, pin: f.pin, gstScheme: f.gstScheme, gstin: f.gstin, tables }));
+      set({ user });
+    });
+  };
+  return (
+    <Centre title="Your restaurant" text="You can change all of this later in Settings.">
+      <form className="form" onSubmit={submit}>
+        <Field label="Restaurant name" value={f.restaurantName} onChange={on('restaurantName')} required autoFocus wide />
+        <Select label="GST" value={f.gstScheme} onChange={on('gstScheme')}>
+          <option value="unregistered">Not registered for GST</option><option value="regular">Registered, charges GST</option><option value="composition">Composition scheme</option>
+        </Select>
+        {f.gstScheme !== 'unregistered' ? <Field label="GSTIN" value={f.gstin} onChange={on('gstin')} required maxLength={15} /> : <span />}
+        <Field label="Number of tables" type="number" min={0} max={100} value={f.tables} onChange={on('tables')} hint="0 if you only do takeaway" />
+        <Field label="Your name (owner)" value={f.ownerName} onChange={on('ownerName')} required />
+        <Field label="Your PIN" type="password" inputMode="numeric" pattern="\d{4,8}" title="4 to 8 numbers" value={f.pin} onChange={on('pin')} required hint="4 to 8 numbers. Write it down safely: it cannot be recovered." />
+        <Field label="PIN again" type="password" inputMode="numeric" value={f.again} onChange={on('again')} required />
+        {wrong && <p className="wide error" role="alert">{wrong}</p>}
+        <div className="wide actions"><Button kind="main" type="submit" disabled={busy}>Start</Button></div>
+      </form>
+    </Centre>
+  );
+}
+
+function Login({ restaurant, people }: { restaurant: string; people: User[] }) {
+  const [who, setWho] = useState<User | null>(people.length === 1 ? people[0]! : null);
+  const [pin, setPin] = useState('');
+  const [busy, run] = useBusy();
+  const signIn = (e: FormEvent) => {
+    e.preventDefault();
+    void run(async () => { const { user } = await ask(window.api.login(who!.id, pin)); set({ user }); }).then((ok) => { if (!ok) setPin(''); });
+  };
+  return (
+    <Centre title={restaurant} text={who ? `Enter the PIN of ${who.name}.` : 'Who is working?'}>
+      {who ? (
+        <form className="pin" onSubmit={signIn}>
+          <input type="password" inputMode="numeric" aria-label="PIN" autoFocus maxLength={8} value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))} />
+          <div className="pad">{['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((n) => <Button key={n} onClick={() => setPin((p) => (p + n).slice(0, 8))}>{n}</Button>)}
+            <Button onClick={() => setPin('')}>Clear</Button><Button onClick={() => setPin((p) => `${p}0`.slice(0, 8))}>0</Button><Button kind="main" type="submit" disabled={busy || pin.length < 4}>Sign in</Button></div>
+          {people.length > 1 && <Button kind="quiet" onClick={() => { setWho(null); setPin(''); }}>Someone else</Button>}
+        </form>
+      ) : <div className="people">{people.map((p) => <Button key={p.id} onClick={() => setWho(p)}>{p.name}</Button>)}</div>}
+    </Centre>
+  );
+}

@@ -50,7 +50,7 @@ flowchart TD
 
 Before an update, the working version is copied to `%LOCALAPPDATA%\MyWindowsApp-updates\recovery`, and that copy carries out the update. It is outside the install folder and is the old, proven version, so it still works when the new version cannot start at all. It is the same signed program, not a separate one.
 
-The new version is kept only if its window loads, React renders, and it reports back within three minutes, then does not crash for ten more seconds. If the person had closed the app, this check runs without showing a window.
+The new version is kept only if its window loads, the restaurant data opens, and it reports back within three minutes, then does not crash for ten more seconds. If the person had closed the app, this check runs without showing a window.
 
 During an update there is one standard sign-in entry for the current user (`MyWindowsApp update recovery`). If the PC loses power, the supervisor resumes at the next sign-in. The entry is removed when the update ends.
 
@@ -73,7 +73,7 @@ Logs are in `%LOCALAPPDATA%\MyWindowsApp-updates\update.log`, one JSON object pe
 
 ### Known limits
 
-- Rollback restores the program, not user data. If a new version changes its data format, keep that data readable by the previous version for at least one release.
+- Before a new version changes the database, it makes a copy. If that version is rolled back, the old one continues with the copy, and bills made in between stay in a `newer-v…` file next to it.
 - After a rollback, Windows' installed apps list can show the newer version number until the next successful update.
 - An update needs free space for about two extra copies of the app.
 - Protection is against a tampered server, network or download. Malware already running as the same Windows user can change any per-user app.

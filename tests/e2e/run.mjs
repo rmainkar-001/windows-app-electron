@@ -124,7 +124,7 @@ const running = [];
 async function startApp() {
   const child = spawn(exe, [`--remote-debugging-port=${DEBUG_PORT}`], { env, stdio: 'ignore' });
   running.push(child);
-  await until('window opens', () => evaluate('!!window.api && !!document.querySelector("textarea:enabled")'), 60_000);
+  await until('window opens', () => evaluate('!!window.api && !!document.querySelector(".card, .shell")'), 60_000);
   return child;
 }
 const status = () => evaluate('window.api.getStatus()');
@@ -147,7 +147,9 @@ try {
 
   console.log('Offline and tampered updates');
   await startApp();
-  await evaluate('window.api.saveNotes("keep me")');
+  await evaluate('window.api.startMain()');
+  const made = await evaluate(`window.api.setUp({ restaurantName: 'Keep me', gstScheme: 'unregistered', gstin: '', ownerName: 'Asha', pin: '2468', tables: ['1'] })`);
+  assert(made?.ok, 'restaurant created');
   await evaluate('window.api.checkForUpdates()');
   assert((await status()).state === 'error', 'nothing published yet is reported, app keeps running');
   publish('1.0.1');
@@ -171,7 +173,7 @@ try {
   clearLog();
   publish('1.0.2');
   await startApp();
-  assert(await evaluate('window.api.loadNotes()') === 'keep me', 'user data kept');
+  assert((await evaluate('window.api.people()'))?.result?.restaurant === 'Keep me', 'restaurant data kept');
   await downloadUpdate('1.0.2');
   await evaluate('window.close()');
   await settled('update.committed');
@@ -191,7 +193,7 @@ try {
     await stopApp();
     await startApp();
     assert((await status()).rolledBackFrom === v, 'person is told about it');
-    assert(await evaluate('window.api.loadNotes()') === 'keep me', 'user data kept');
+    assert((await evaluate('window.api.people()'))?.result?.restaurant === 'Keep me', 'restaurant data kept');
     if (v === '1.0.4') await screenshot('rolled-back');
     await stopApp();
   }

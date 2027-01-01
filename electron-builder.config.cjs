@@ -29,7 +29,7 @@ module.exports = {
   directories: { output: 'release', buildResources: 'build' },
   files: ['dist/**', 'package.json'],
   asar: true,
-  electronLanguages: ['en-US'],
+  electronLanguages: ['en-US', 'en-GB'],
   publish: null,
   // Blocks known ways of turning a signed Electron app into a launcher for other code.
   electronFuses: {

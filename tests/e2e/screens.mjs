@@ -1,0 +1,138 @@
+// Opens the real app, sets up a restaurant by clicking, and visits every screen with sample data.
+// Screenshots go to .e2e/screens. Run "npm run build" first.
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+const root = resolve(import.meta.dirname, '../..');
+const work = join(root, '.e2e', 'screens');
+const electron = createRequire(import.meta.url)('electron');
+rmSync(work, { recursive: true, force: true });
+mkdirSync(work, { recursive: true });
+
+async function open(name, PORT = 38931) {
+  const data = join(work, name);
+  const child = spawn(electron, [root, `--remote-debugging-port=${PORT}`, `--user-data-dir=${data}`], { stdio: 'ignore', env: { ...process.env, LOCALAPPDATA: join(data, 'local'), ...(process.platform !== 'win32' && { ELECTRON_DISABLE_SANDBOX: '1' }) } });
+  let page;
+  for (let i = 0; i < 120 && !page; i++) { await sleep(250); page = await fetch(`http://127.0.0.1:${PORT}/json`).then((r) => r.json()).then((l) => l.find((p) => p.type === 'page' && p.url.startsWith('file:'))).catch(() => undefined); }
+  if (!page) throw new Error('The window did not open');
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok) => { ws.onopen = ok; });
+  const waiting = new Map();
+  const problems = [];
+  let n = 0;
+  ws.onmessage = (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id) { waiting.get(d.id)?.(d); waiting.delete(d.id); }
+    if (d.method === 'Runtime.exceptionThrown') problems.push(d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text);
+    if (d.method === 'Runtime.consoleAPICalled' && d.params.type === 'error') problems.push(d.params.args.map((a) => a.value ?? a.description).join(' '));
+  };
+  const send = (method, params = {}) => new Promise((ok) => { const id = ++n; waiting.set(id, ok); ws.send(JSON.stringify({ id, method, params })); });
+  await send('Runtime.enable');
+  const js = async (expression) => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (r.result?.exceptionDetails) throw new Error(r.result.exceptionDetails.exception?.description);
+    return r.result?.result?.value;
+  };
+  const app = {
+    js, problems,
+    async until(what, expression) { for (let i = 0; i < 100; i++) { if (await js(expression).catch(() => false)) return; await sleep(100); } await app.shot('failed'); throw new Error(`Not seen: ${what}\n${await js('document.body.innerText.slice(0, 1500)')}`); },
+    text: (t) => app.until(t, `document.body.innerText.includes(${JSON.stringify(t)})`),
+    /** Clicks a button by its visible text or label; the innermost open dialog wins. */
+    async click(t) {
+      const find = `(() => { const r = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document; const all = [...r.querySelectorAll('button')].filter((b) => !b.disabled && b.offsetParent !== null); const name = (b) => (b.getAttribute('aria-label') ?? b.innerText).replace(/\\s+/g, ' ').trim(); return all.find((b) => name(b) === ${JSON.stringify(t)}) ?? all.find((b) => name(b).startsWith(${JSON.stringify(t)})) ?? null; })()`;
+      await app.until(`button "${t}"`, `!!${find}`);
+      await js(`${find}.click()`);
+      await sleep(120);
+    },
+    async fill(label, value) {
+      const find = `(() => { const r = [...document.querySelectorAll('dialog[open]')].at(-1) ?? document; const l = [...r.querySelectorAll('label')].find((x) => x.innerText.trim().startsWith(${JSON.stringify(label)})); return (l && (l.control ?? r.querySelector('#' + CSS.escape(l.htmlFor)))) || r.querySelector('[aria-label=' + JSON.stringify(${JSON.stringify(label)}) + ']'); })()`;
+      await app.until(`field "${label}"`, `!!${find}`);
+      await js(`(() => { const e = ${find}; const p = e.tagName === 'SELECT' ? HTMLSelectElement : HTMLInputElement; const v = e.tagName === 'SELECT' ? ([...e.options].find((o) => o.text.startsWith(${JSON.stringify(value)})) ?? {}).value ?? ${JSON.stringify(value)} : ${JSON.stringify(value)}; Object.getOwnPropertyDescriptor(p.prototype, 'value').set.call(e, v); e.dispatchEvent(new Event(e.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); })()`);
+      await sleep(40);
+    },
+    async shot(file) { await sleep(350); const r = await send('Page.captureScreenshot', { format: 'png' }); writeFileSync(join(work, `${file}.png`), Buffer.from(r.result.data, 'base64')); },
+    /** Anything wider than the window would need sideways scrolling. */
+    overflow: () => js(`[...document.querySelectorAll('.screen, .page, .panel, dialog')].filter((e) => e.scrollWidth > e.clientWidth + 2).map((e) => e.className || e.tagName).join(',')`),
+    async close() { ws.close(); child.kill(); await new Promise((ok) => child.once('exit', ok)); },
+  };
+  return app;
+}
+function check(ok, text) { if (!ok) throw new Error(`FAILED: ${text}`); console.log(`  ok  ${text}`); }
+
+let app;
+let second;
+try {
+  console.log('A new restaurant, from the first start');
+  app = await open('main');
+  await app.text('Set up this PC'); await app.shot('01-welcome');
+  await app.click('Start my restaurant');
+  await app.fill('Restaurant name', 'Test Kitchen'); await app.fill('GST', 'Registered, charges'); await app.fill('GSTIN', '27ABCDE1234F1Z5');
+  await app.fill('Number of tables', '6'); await app.fill('Your name', 'Asha'); await app.fill('Your PIN', '2468'); await app.fill('PIN again', '2468');
+  await app.shot('02-setup'); await app.click('Start');
+  await app.text('Add your dishes and prices');
+  await app.click('Stock'); await app.click('Add ingredient'); await app.fill('Name', 'Paneer'); await app.fill('In stock now', '5'); await app.fill('Price per kg', '400'); await app.click('Save'); await app.text('5 kg');
+  await app.click('Menu and recipes'); await app.click('Add category'); await app.fill('Name', 'Starters'); await app.click('Save'); await app.click('Add dish');
+  await app.fill('Name', 'Paneer Tikka'); await app.fill('Price in', '260'); await app.fill('Add ingredient', 'Paneer'); await app.fill('Amount of Paneer', '200'); await app.click('Save'); await app.text('₹80.00');
+  await app.click('Billing'); await app.click('1'); await app.js(`for (let i = 0; i < 3; i++) document.querySelector('.dishes button').click()`);
+  await app.text('₹819.00'); check(true, 'three fast taps count as three, with 5% GST: ₹819');
+  await app.click('Send to kitchen'); await app.text('Free'); await app.click('1'); await app.click('Take payment'); await app.click('Cash');
+  await app.click('Bills and orders'); await app.text('/00001'); await app.text('₹819.00');
+  await app.click('Stock'); await app.text('4.4 kg'); check(true, 'stock went from 5 kg to 4.4 kg');
+  await app.click('Billing'); await app.click('+ Swiggy'); await app.click('Paneer Tikka'); await app.click('Order ID'); await app.fill('Order ID', 'SW-1'); await app.click('Save'); await app.text('₹260.00'); await app.click('Complete order');
+  await app.click('Bills and orders'); await app.text('ON'); check(!(await app.js(`document.body.innerText`)).includes('₹273.00'), 'no GST added on a Swiggy order');
+  await app.click('Sign out'); await app.fill('PIN', '1111'); await app.click('Sign in'); await app.text('That PIN is not right.'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.text('Bills');
+  check(true, 'wrong PIN refused, right PIN accepted');
+  await app.click('Settings'); await app.click('Backup'); await app.click('Back up now'); await app.text('Last backup');
+  check(readdirSync(join(work, 'main', 'backups')).length === 1, 'backup file made');
+  check(!app.problems.length, `no errors in the page ${app.problems.join('\n')}`);
+  await app.close();
+  app = await open('main'); await app.text('Test Kitchen'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Bills and orders'); await app.text('₹819.00'); check(true, 'data is still there after a restart');
+
+  console.log('A second billing counter');
+  await app.click('Settings'); await app.click('Counter PCs'); await app.click('Turn on'); await app.until('code', `/^.{4}-/.test(document.querySelector('.code')?.innerText ?? '')`);
+  const code = await app.js(`document.querySelector('.code').innerText`);
+  second = await open('counter', 38932);
+  await second.click('Use as a second'); await second.fill('Address', '127.0.0.1'); await second.fill('Connection code', code.replace(/^./, (c) => (c === '0' ? '1' : '0'))); await second.click('Connect'); await second.text('No connection'); check(true, 'wrong code refused');
+  await second.fill('Connection code', code); await second.click('Connect'); await second.text('Enter the PIN of Asha'); await second.fill('PIN', '2468'); await second.click('Sign in');
+  await second.click('Billing'); await second.click('2'); await second.click('Paneer Tikka'); await second.text('₹273.00');
+  await app.click('Billing'); await app.text('₹273.00'); check(true, 'an order on the counter shows on the main PC');
+  check(!second.problems.length, `no errors on the counter ${second.problems.join('\n')}`);
+  await second.close(); second = undefined; await app.close();
+
+  console.log('Two branches sharing a folder');
+  const shared = join(work, 'shared'); mkdirSync(shared);
+  const id = (n) => `${n}23e4567-e89b-42d3-a456-426614174000`;
+  const file = join(work, 'main', 'device.json');
+  writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), share: false, branchId: id(1), branchFolder: shared }));
+  const now = new Date(Date.now() - 4 * 3_600_000);
+  const day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  writeFileSync(join(shared, `branch-${id(2)}.json`), JSON.stringify({ version: 1, id: id(2), restaurant: 'Test Kitchen', branch: 'Second branch', updatedAt: Date.now(), lowStock: 0, days: [{ day, sales: 123400, orders: 3, foodCost: 30000, waste: 0, stockDifference: 0, commission: 0, expenses: 0, profit: 93400 }] }));
+  app = await open('main'); await app.fill('PIN', '2468'); await app.click('Sign in'); await app.click('Branches'); await app.text('Second branch'); await app.text('₹1,234'); check(true, 'the other branch is in the table');
+  for (let i = 0; i < 90 && !readdirSync(shared).includes(`branch-${id(1)}.json`); i++) await sleep(1000);
+  const mine = JSON.parse(readFileSync(join(shared, `branch-${id(1)}.json`), 'utf8'));
+  check(mine.days.at(-1).sales === 104000, 'this branch saved its own sales in the folder (₹1,040)');
+  await app.close();
+
+  console.log('Every screen, with sample data');
+  app = await open('demo');
+  await app.click('Look around with sample data');
+  const see = async (name, text) => { await app.text(text); await app.shot(name); const o = await app.overflow(); check(!o, `${name}${o ? ` is too wide: ${o}` : ''}`); };
+  await see('10-today', 'Best sellers today');
+  await app.click('Billing'); await see('11-tables', 'Other open orders'); await app.click('+ Takeaway'); await app.click('Butter Naan'); await app.click('Chicken Biryani'); await see('12-order', 'Subtotal'); await app.click('Take payment'); await see('13-payment', 'Cash received'); await app.click('Back'); 
+  await app.click('Bills and orders'); await app.click('7 days'); await see('14-bills', 'Zomato');
+  await app.click('Menu and recipes'); await see('15-menu', 'Ingredients cost'); await app.click('Paneer Tikka'); await see('16-dish', 'Recipe for one portion'); await app.click('Cancel');
+  await app.click('Stock'); await see('17-stock', 'Stock value'); await app.click('Record wastage'); await see('18-wastage', 'What was wasted'); await app.click('Cancel');
+  await app.click('Purchases'); await see('19-buy', 'Create purchase orders'); await app.click('Create purchase orders'); await see('20-purchase-orders', 'Draft'); await app.js(`document.querySelector('.row-link').click()`); await see('21-purchase-order', 'Goods arrived'); await app.click('Goods arrived'); await see('22-receive', 'Use by'); await app.click('Add to stock'); await app.text('Received'); await app.click('Close');
+  await app.click('Suppliers'); await see('23-suppliers', 'Bought in total'); await app.click('Compare prices'); await see('24-prices', 'Cheapest');
+  await app.click('Staff'); await see('25-attendance', 'clocked in now'); await app.click('Shifts'); await see('26-shifts', 'Week after'); await app.click('Hours and sales'); await see('27-work', 'Sales per hour'); await app.click('People'); await see('28-people', 'Access');
+  await app.click('Analysis'); await see('29-sales', 'What stands out'); await app.click('Forecast'); await see('30-forecast', 'Typical error'); await app.click('Food cost'); await see('31-food-cost', 'Your target'); await app.click('Menu'); await app.click('Analysis'); await app.js(`[...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Menu').click()`); await see('32-menu-groups', 'Stars'); await app.js(`[...document.querySelectorAll('.tabs button')].find((b) => b.innerText === 'Wastage').click()`); await see('33-waste', 'Act on these');
+  await app.click('Ask'); await app.click('Which dishes sell best?'); await app.fill('Your question', 'काल किती विक्री झाली?'); await app.js(`document.querySelector('.chat form button').click()`); await see('34-ask', 'Sales yesterday');
+  await app.click('Reports'); await see('35-daily', 'Days'); await app.click('Expenses'); await see('36-expenses', 'Add expense'); await app.click('GST'); await see('37-gst', 'CGST'); await app.click('Excel export'); await see('38-export', 'Sales by dish');
+  await app.click('Branches'); await see('39-branches', 'Station Road');
+  await app.click('Settings'); await see('40-settings', 'Registration'); await app.click('Printers'); await see('41-printers', 'Paper width'); await app.click('Updates'); await see('42-updates', 'Version');
+  check(!app.problems.length, `no errors in the page ${app.problems.join('\n')}`);
+  console.log('\nAll screens passed.');
+} finally { await second?.close().catch(() => undefined); await app?.close().catch(() => undefined); }
