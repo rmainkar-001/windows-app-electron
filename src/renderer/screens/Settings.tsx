@@ -1,15 +1,18 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { BUSINESS_TYPES, type BusinessType, type Module, MODULES } from '../../shared/business';
+import { inShop, t } from '../words';
 import { dayLabel, hourLabel, isoDay, time } from '../../shared/format';
 import type { DeviceSettings, ResultOf, UpdateStatus } from '../../shared/types';
 import { ask, attempt, call, number, refreshDevice, set, toast, useBusy, useQuery, useStore, useUser } from '../api';
 import { Button, Check, Field, Loading, Page, Panel, Select, Table, Tabs } from '../ui';
 
-const ALL = { restaurant: 'Restaurant', tables: 'Tables', pc: 'Printers', counters: 'Counter PCs', backup: 'Backup', updates: 'Updates', activity: 'Activity' };
+const ALL = { restaurant: 'Business', tables: 'Tables', pc: 'Printers', counters: 'Counter PCs', backup: 'Backup', updates: 'Updates', activity: 'Activity' };
 type Tab = keyof typeof ALL;
 export function Settings({ status }: { status: UpdateStatus | null }) {
   const owner = useUser().role === 'owner';
   const mode = useStore((s) => s.device!.mode);
   const keys: Tab[] = owner ? mode === 'main' ? ['restaurant', 'tables', 'pc', 'counters', 'backup', 'updates', 'activity'] : ['restaurant', 'tables', 'pc', 'updates', 'activity'] : ['pc', 'updates'];
+  if (inShop()) keys.splice(0, keys.length, ...keys.filter((k) => k !== 'tables'));
   const [tab, setTab] = useState<Tab>(keys[0]!);
   return (
     <Page title="Settings" actions={<Tabs label="Show" value={tab} options={Object.fromEntries(keys.map((k) => [k, ALL[k]])) as Record<Tab, string>} onChange={setTab} />}>
@@ -32,12 +35,14 @@ function RestaurantForm({ start }: { start: S }) {
   const save = (e: FormEvent) => { e.preventDefault(); void run(() => call('settings.save', { ...f, swiggyCommission: Math.round(number(pct.swiggyCommission) * 100), zomatoCommission: Math.round(number(pct.zomatoCommission) * 100), cashierMaxDiscount: Math.round(number(pct.cashierMaxDiscount) * 100), foodCostTarget: number(pct.foodCostTarget), purchaseDays: number(pct.purchaseDays) }), 'Settings saved'); };
   return (
     <form onSubmit={save} className="settings">
-      <Panel title="On the bill"><div className="form"><Field label="Restaurant name" required {...on('restaurantName')} /><Field label="Branch name" {...on('branchName')} hint="Shown when comparing branches" /><Field label="Phone" {...on('phone')} /><Field label="FSSAI licence number" {...on('fssai')} /><Field label="Address" wide {...on('address')} /><Field label="Message at the end" wide {...on('receiptFooter')} /></div></Panel>
+      <Panel title="Type of business"><div className="form"><Select label="Type" value={f.businessType} onChange={(e) => { const k = e.target.value as BusinessType; setF({ ...f, businessType: k, modules: [...BUSINESS_TYPES[k].modules] }); }} hint={BUSINESS_TYPES[f.businessType].later && `Not in the app yet: ${BUSINESS_TYPES[f.businessType].later}.`}>{Object.entries(BUSINESS_TYPES).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</Select>
+        <fieldset className="wide"><legend>Parts of the app you use</legend>{(Object.keys(MODULES) as Module[]).map((m) => <Check key={m} label={MODULES[m]} checked={f.modules.includes(m)} onChange={(e) => setF({ ...f, modules: e.target.checked ? [...f.modules, m] : f.modules.filter((x) => x !== m) })} />)}<small>Switching a part off hides it. Its data is kept.</small></fieldset></div></Panel>
+      <Panel title="On the bill"><div className="form"><Field label="Business name" required {...on('restaurantName')} /><Field label="Branch name" {...on('branchName')} hint="Shown when comparing branches" /><Field label="Phone" {...on('phone')} /><Field label="FSSAI licence number" {...on('fssai')} /><Field label="Address" wide {...on('address')} /><Field label="Message at the end" wide {...on('receiptFooter')} /></div></Panel>
       <Panel title="GST"><div className="form">
         <Select label="Registration" value={f.gstScheme} onChange={(e) => setF({ ...f, gstScheme: e.target.value as S['gstScheme'] })}><option value="unregistered">Not registered for GST</option><option value="regular">Registered, charges GST</option><option value="composition">Composition scheme</option></Select>
         <Field label="GSTIN" maxLength={15} disabled={f.gstScheme === 'unregistered'} {...on('gstin')} /><Field label="Bill number prefix" maxLength={3} {...on('billPrefix')} hint="Up to 3 letters. Use a different one per branch with the same GSTIN." /><span />
-        <Check label="Menu prices already include GST" checked={f.pricesIncludeTax} onChange={(e) => setF({ ...f, pricesIncludeTax: e.target.checked })} /><Check label="Round the total to a whole rupee" checked={f.roundToRupee} onChange={(e) => setF({ ...f, roundToRupee: e.target.checked })} /></div></Panel>
-      <Panel title="Online orders and limits"><div className="form"><Field label="Swiggy commission %" {...p('swiggyCommission')} hint="With GST on the commission. See your contract." /><Field label="Zomato commission %" {...p('zomatoCommission')} /><Field label="Largest discount by a cashier %" {...p('cashierMaxDiscount')} /><Field label="Food cost target %" {...p('foodCostTarget')} /><Field label="Buy enough for (days)" {...p('purchaseDays')} hint="After the delivery arrives" /></div></Panel>
+        <Check label="Prices already include GST" checked={f.pricesIncludeTax} onChange={(e) => setF({ ...f, pricesIncludeTax: e.target.checked })} /><Check label="Round the total to a whole rupee" checked={f.roundToRupee} onChange={(e) => setF({ ...f, roundToRupee: e.target.checked })} /></div></Panel>
+      <Panel title={f.modules.includes('restaurant') ? 'Online orders and limits' : 'Limits'}><div className="form">{f.modules.includes('restaurant') && <><Field label="Swiggy commission %" {...p('swiggyCommission')} hint="With GST on the commission. See your contract." /><Field label="Zomato commission %" {...p('zomatoCommission')} /></>}<Field label="Largest discount by a cashier %" {...p('cashierMaxDiscount')} /><Field label="Food cost target %" {...p('foodCostTarget')} /><Field label="Buy enough for (days)" {...p('purchaseDays')} hint="After the delivery arrives" /></div></Panel>
       <Panel title="Day"><div className="form"><Select label="A new day starts at" value={f.dayStartHour} onChange={(e) => setF({ ...f, dayStartHour: Number(e.target.value) })} hint="Bills before this time count for the evening before">{Array.from({ length: 13 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select><Select label="Make the daily report at" value={f.reportHour} onChange={(e) => setF({ ...f, reportHour: Number(e.target.value) })} hint="After closing">{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{hourLabel(h)}</option>)}</Select></div></Panel>
       <div className="bar-foot"><span /><Button kind="main" type="submit" disabled={busy}>Save settings</Button></div>
     </form>
@@ -63,9 +68,9 @@ function Printers() {
   const list = d.printers.map((p) => <option key={p.name} value={p.name}>{p.label}</option>);
   return <Panel title="Printers on this PC"><div className="form">
     <Select label="Bill printer" value={d.receiptPrinter} onChange={(e) => void save({ receiptPrinter: e.target.value })} hint={d.receiptPrinter ? undefined : 'Without a choice, bills are not printed by themselves, and Windows asks each time.'}><option value="">Ask each time</option>{list}</Select>
-    <Select label="Kitchen printer" value={d.kitchenPrinter} onChange={(e) => void save({ kitchenPrinter: e.target.value })}><option value="">Same as the bill printer</option>{list}</Select>
+    {!inShop() && <Select label="Kitchen printer" value={d.kitchenPrinter} onChange={(e) => void save({ kitchenPrinter: e.target.value })}><option value="">Same as the bill printer</option>{list}</Select>}
     <Select label="Paper width" value={d.paper} onChange={(e) => void save({ paper: Number(e.target.value) as 80 | 58 })}><option value={80}>80 mm</option><option value={58}>58 mm</option></Select><span />
-    <Check label="Print every bill by itself" checked={d.printBill} onChange={(e) => void save({ printBill: e.target.checked })} /><Check label="Print kitchen orders" checked={d.printKitchen} onChange={(e) => void save({ printKitchen: e.target.checked })} /></div></Panel>;
+    <Check label="Print every bill by itself" checked={d.printBill} onChange={(e) => void save({ printBill: e.target.checked })} />{!inShop() && <Check label="Print kitchen orders" checked={d.printKitchen} onChange={(e) => void save({ printKitchen: e.target.checked })} />}</div></Panel>;
 }
 
 function Counters() {
@@ -74,7 +79,7 @@ function Counters() {
   const [busy, run] = useBusy();
   useEffect(() => { if (d.share) void ask(window.api.sharingDetails()).then(setInfo, () => setInfo(null)); else setInfo(null); }, [d.share]);
   const change = (on: boolean) => run(async () => { await ask(window.api.setSharing(on)); await refreshDevice(); if (on) setInfo(await ask(window.api.sharingDetails())); });
-  return <Panel title="More billing counters in this restaurant"><p>Other PCs on the same network can bill on the data of this PC. This PC must stay on. The connection is encrypted and works only with the code.</p>
+  return <Panel title={t('More billing counters in this restaurant')}><p>Other PCs on the same network can bill on the data of this PC. This PC must stay on. The connection is encrypted and works only with the code.</p>
     {d.shareProblem && <p className="error" role="alert">{d.shareProblem}</p>}
     {d.share && info && <dl className="totals"><dt>Address</dt><dd><b>{info.addresses.join(' or ') || 'No network found'}</b></dd><dt>Code</dt><dd><b className="code">{info.code}</b></dd></dl>}
     {d.share && <p className="muted small">On the other PC, install this app and choose "Use as a second billing counter". If Windows asks about the firewall here, allow private networks only.</p>}

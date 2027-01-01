@@ -2,6 +2,7 @@ import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { EXAMPLES } from '../../shared/format';
 import type { ResultOf } from '../../shared/types';
 import { call, useBusy } from '../api';
+import { inShop, t } from '../words';
 import { Button, Page } from '../ui';
 
 let history: { q: string; a: ResultOf<'chat.ask'> }[] = []; // kept while the app is open
@@ -13,7 +14,7 @@ export function Ask() {
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { void end.current?.scrollIntoView({ block: 'end' }); }, [list]);
   const send = (q: string) => { if (q.trim()) void run(async () => { const a = await call('chat.ask', { text: q }); history = [...history, { q, a }].slice(-50); setList(history); setText(''); }); };
-  const suggestions = <div className="chips">{EXAMPLES.map((e) => <Button key={e} disabled={busy} onClick={() => send(e)}>{e}</Button>)}</div>;
+  const suggestions = <div className="chips">{EXAMPLES.filter((e) => !inShop() || !/Swiggy/.test(e)).map((e) => <Button key={e} disabled={busy} onClick={() => send(e)}>{t(e)}</Button>)}</div>;
   return (
     <Page title="Ask about your business">
       <div className="chat">

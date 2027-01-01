@@ -8,6 +8,7 @@ import type { ResultOf } from '../core/service';
 import { AppError, bool, day, id, obj, str } from '../core/validate';
 import type { DeviceInfo } from '../shared/types';
 import type { Logger } from '../updater/logger';
+import { isShopOnly, shopWords } from '../shared/business';
 import { billHtml, dailyHtml, kitchenHtml } from './documents';
 import type { Host } from './host';
 import { printSlip, toPdf } from './printing';
@@ -44,7 +45,7 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
   });
   act('device:main', () => host.startMain(), 'The data file could not be created. Check that the disk is not full.');
   handle('device:setup', (v) => host.call('setup.create', v));
-  act('device:demo', () => host.startDemo(), 'The sample data could not be created. Check that the disk is not full.');
+  act('device:demo', (v) => host.startDemo(v === 'shop' ? 'shop' : 'restaurant'), 'The sample data could not be created. Check that the disk is not full.');
   act('device:connect', (v) => { const p = obj({ address: str(100, 1), code: str(60, 1) })(v, 'request'); return host.connect(p.address, p.code); }, 'The connection could not be made.');
   act('device:counter', () => host.startCounter(), 'The connection could not be made.');
   act('device:save', (v) => {
@@ -70,7 +71,8 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
     writeFileSync(r.filePath, data);
     return r.filePath;
   };
-  act('report:save', async (v) => save(`Daily report ${day(v, 'day')}.pdf`, await toPdf(dailyHtml(await get<DailyReport>('reports.day', { day: v }))), { name: 'PDF', extensions: ['pdf'] }), 'The report could not be saved.');
+  const label = async () => (isShopOnly((await get<Settings>('settings.get', {})).modules) ? shopWords : (x: string) => x);
+  act('report:save', async (v) => save(`Daily report ${day(v, 'day')}.pdf`, await toPdf(dailyHtml(await get<DailyReport>('reports.day', { day: v }), await label(), (x) => x)), { name: 'PDF', extensions: ['pdf'] }), 'The report could not be saved.');
   act('file:save', (v) => { const p = obj({ name: str(120, 1), text: str(20_000_000) })(v, 'request'); return save(p.name, `\ufeff${p.text}\n`, { name: 'Excel (CSV)', extensions: ['csv'] }); }, 'The file could not be saved. If it is open in Excel, close it and try again.');
 
   act('backup:folder', async () => {
@@ -117,7 +119,8 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
       const row = host.service.db.get<{ data: string }>('SELECT data FROM daily_reports WHERE day = ?', d);
       if (!row) continue;
       const file = join(app.getPath('documents'), `${app.getName()} reports`, d.slice(0, 7), `${d}.pdf`);
-      const pdf = await toPdf(dailyHtml(JSON.parse(row.data) as DailyReport));
+      const { service } = host;
+      const pdf = await toPdf(dailyHtml(JSON.parse(row.data) as DailyReport, isShopOnly(service.settings.modules) ? shopWords : undefined, (x) => service.speak(x)));
       mkdirSync(dirname(file), { recursive: true });
       writeFileSync(file, pdf);
       log('info', 'report.saved', { day: d });

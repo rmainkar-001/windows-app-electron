@@ -59,7 +59,7 @@ export function startLanServer(o: { port: number; code: string; host?: string; h
 export class LanClient {
   readonly #agent = new Agent({ keepAlive: true, maxSockets: 6 });
   readonly #psk: object;
-  constructor(private readonly address: string, private readonly port: number, code: string, private readonly timeoutMs = 8000) {
+  constructor(private readonly address: string, private readonly port: number, code: string, private readonly timeoutMs = 8000, private readonly onOffline: (reason: string) => void = () => undefined) {
     const psk = keyOf(code);
     this.#psk = { ...TLS, pskCallback: () => ({ psk, identity: 'pos' }), checkServerIdentity: () => undefined };
   }
@@ -86,7 +86,8 @@ export class LanClient {
       return await this.#send(body);
     } catch {
       await sleep(400);
-      try { return await this.#send(body); } catch {
+      try { return await this.#send(body); } catch (e) {
+        this.onOffline(String(e));
         return { ok: false, code: 'OFFLINE', message: 'The main PC cannot be reached. Check that it is on, the app is open there, and both PCs use the same network.', revision: 0 };
       }
     }

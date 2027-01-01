@@ -30,7 +30,7 @@ export const ingredients = (c: Ctx): Ingredient[] => c.db.all<Ingredient>('SELEC
 
 export const stock = {
   'stock.save': write('manager', obj({
-    id: opt(id), name: str(60, 1), unit: oneOf('g', 'ml', 'pcs'), minStock: num(0, 1e9), shelfDays: opt(int(1, 3650)), active: bool,
+    id: opt(id), name: str(80, 1), unit: oneOf('g', 'ml', 'pcs'), minStock: num(0, 1e9), shelfDays: opt(int(1, 3650)), active: bool,
     openingQty: num(0, 1e9), unitCost: num(0, 1e7),
   }), (c, p) => {
     try {
@@ -39,9 +39,12 @@ export const stock = {
         if (old && old.unit !== p.unit && c.db.get('SELECT 1 FROM stock_moves WHERE ingredient_id = ?', p.id)) {
           throw new AppError('CONFLICT', 'The unit cannot change after stock has been recorded. Add a new ingredient instead.');
         }
-        if (!p.active && c.db.get('SELECT 1 FROM recipes r JOIN items i ON i.id = r.item_id WHERE r.ingredient_id = ? AND i.active = 1', p.id)) {
+        if (!p.active && c.db.get("SELECT 1 FROM recipes r JOIN items i ON i.id = r.item_id WHERE r.ingredient_id = ? AND i.active = 1 AND i.kind = 'dish'", p.id)) {
           throw new AppError('CONFLICT', 'A dish on the menu still uses this ingredient. Change its recipe first.');
         }
+        const product = c.db.get<{ id: number }>('SELECT id FROM items WHERE stock_id = ?', p.id);
+        if (product && !p.active) throw new AppError('CONFLICT', 'This belongs to a product. Take the product off sale instead.');
+        if (product) c.db.run('UPDATE items SET name = ? WHERE id = ?', p.name, product.id); // both always have the same name
         c.db.run('UPDATE ingredients SET name=?, unit=?, min_stock=?, shelf_days=?, active=? WHERE id=?', p.name, p.unit, p.minStock, p.shelfDays, p.active, p.id);
         return p.id;
       }

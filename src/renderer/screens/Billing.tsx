@@ -19,8 +19,9 @@ function Board({ onOpen }: { onOpen: (id: number) => void }) {
   const [, run] = useBusy();
   if (!board.data || !tables.data) return <Page title="Billing"><Loading error={board.error ?? tables.error} /></Page>;
   const open = (channel: Channel, tableId: number | null) => run(async () => onOpen(await call('orders.open', { channel, tableId })));
-  const byTable = new Map(board.data.filter((o) => o.table_id && o.status === 'open').map((o) => [o.table_id, o]));
-  const others = board.data.filter((o) => !o.table_id || o.status === 'billed');
+  const mine = board.data.filter((o) => o.workflow === 'restaurant');
+  const byTable = new Map(mine.filter((o) => o.table_id && o.status === 'open').map((o) => [o.table_id, o]));
+  const others = mine.filter((o) => !o.table_id || o.status === 'billed');
   return (
     <Page title="Billing" actions={(['takeaway', 'delivery', 'swiggy', 'zomato'] as const).map((c) => <Button key={c} onClick={() => void open(c, null)}>+ {CHANNELS[c]}</Button>)}>
       {tables.data.length > 0 && <div className="tables">{tables.data.map((t) => {
@@ -147,7 +148,7 @@ function Ticket({ orderId, onClose }: { orderId: number; onClose: () => void }) 
 
 const fields = (o: Order) => ({ orderId: o.id, customerName: o.customer_name, customerPhone: o.customer_phone, customerAddress: o.customer_address, customerGstin: o.customer_gstin, platformRef: o.platform_ref, discountType: o.discount_type, discountValue: o.discount_value, tableId: o.table_id });
 
-function Details({ o, onClose }: { o: Order; onClose: () => void }) {
+export function Details({ o, onClose }: { o: Order; onClose: () => void }) {
   const [f, setF] = useState(fields(o));
   const tables = useQuery('tables.list', {});
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
@@ -161,7 +162,7 @@ function Details({ o, onClose }: { o: Order; onClose: () => void }) {
     </FormDialog>
   );
 }
-function Discount({ o, manager, onClose }: { o: Order; manager: boolean; onClose: () => void }) {
+export function Discount({ o, manager, onClose }: { o: Order; manager: boolean; onClose: () => void }) {
   const [type, setType] = useState(o.discount_type);
   const [value, setValue] = useState(o.discount_value ? rupeeText(o.discount_value) : '');
   return (

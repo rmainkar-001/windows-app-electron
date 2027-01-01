@@ -92,4 +92,22 @@ CREATE TABLE expenses (
 CREATE INDEX expenses_day ON expenses(day);
 CREATE TABLE daily_reports (day TEXT PRIMARY KEY, data TEXT NOT NULL, created_at INTEGER NOT NULL) STRICT;
 CREATE TABLE audit (id INTEGER PRIMARY KEY, at INTEGER NOT NULL, staff_id INTEGER, action TEXT NOT NULL, detail TEXT NOT NULL) STRICT;
+`, `
+-- 2: shop products. An item can be sold as a product that is linked to one stock record.
+ALTER TABLE items ADD COLUMN kind TEXT NOT NULL DEFAULT 'dish' CHECK (kind IN ('dish','product','service'));
+ALTER TABLE items ADD COLUMN stock_id INTEGER REFERENCES ingredients(id);
+ALTER TABLE items ADD COLUMN sell_by TEXT NOT NULL DEFAULT 'piece' CHECK (sell_by IN ('piece','weight'));
+ALTER TABLE items ADD COLUMN mrp INTEGER;
+ALTER TABLE items ADD COLUMN hsn TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN sku TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN brand TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX items_sku ON items(sku COLLATE NOCASE) WHERE sku <> '';
+CREATE UNIQUE INDEX items_stock ON items(stock_id) WHERE stock_id IS NOT NULL;
+CREATE TABLE item_barcodes (barcode TEXT PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE) STRICT;
+CREATE INDEX item_barcodes_item ON item_barcodes(item_id);
+-- Loose goods: one line has the weight in g or ml and the price per kg or litre. price = rate x weight.
+ALTER TABLE order_lines ADD COLUMN weight REAL CHECK (weight IS NULL OR weight > 0);
+ALTER TABLE order_lines ADD COLUMN rate INTEGER;
+ALTER TABLE order_lines ADD COLUMN hsn TEXT NOT NULL DEFAULT '';
+ALTER TABLE orders ADD COLUMN workflow TEXT NOT NULL DEFAULT 'restaurant' CHECK (workflow IN ('restaurant','shop'));
 `];

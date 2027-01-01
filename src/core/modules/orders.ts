@@ -1,5 +1,5 @@
-import { CHANNELS, type Channel, isPlatform, type PayMethod } from '../../shared/format';
-import { allowed, audit, type Ctx, read, write } from '../method';
+import { CHANNELS, type Channel, isPlatform, type PayMethod, type Unit } from '../../shared/format';
+import { allowed, audit, type Ctx, needs, read, write } from '../method';
 import { computeBill, financialYear, type TaxRate } from '../tax';
 import { AppError, bool, day, id, int, list, none, obj, oneOf, opt, str } from '../validate';
 import { moveStock } from './stock';
@@ -9,15 +9,15 @@ export interface OrderRow {
   customer_name: string; customer_phone: string; customer_address: string; customer_gstin: string; platform_ref: string;
   discount_type: 'amount' | 'percent'; discount_value: number; discount_by: number | null; bill_no: string | null; day: string | null; tax_mode: string | null;
   subtotal: number; discount: number; taxable: number; cgst: number; sgst: number; round_off: number; total: number;
-  food_cost: number; commission: number; opened_at: number; billed_at: number | null; paid_at: number | null; void_reason: string;
+  food_cost: number; commission: number; opened_at: number; billed_at: number | null; paid_at: number | null; void_reason: string; workflow: 'restaurant' | 'shop';
 }
-export interface OrderLine { id: number; item_id: number; name: string; price: number; gst_bp: number; qty: number; note: string; sent_qty: number; food: string }
+export interface OrderLine { id: number; item_id: number; name: string; price: number; gst_bp: number; qty: number; note: string; sent_qty: number; food: string; weight: number | null; rate: number | null; hsn: string; unit: Unit | null }
 export interface OrderView extends OrderRow {
   table_name: string | null; staff: string | null; lines: OrderLine[]; rates: TaxRate[]; payments: { method: PayMethod; amount: number }[];
 }
 
 const linesOf = (c: Ctx, orderId: number) => c.db.all<OrderLine>(
-  'SELECT l.id, l.item_id, l.name, l.price, l.gst_bp, l.qty, l.note, l.sent_qty, i.food FROM order_lines l JOIN items i ON i.id = l.item_id WHERE l.order_id = ? ORDER BY l.id', orderId);
+  'SELECT l.id, l.item_id, l.name, l.price, l.gst_bp, l.qty, l.note, l.sent_qty, i.food, l.weight, l.rate, l.hsn, g.unit FROM order_lines l JOIN items i ON i.id = l.item_id LEFT JOIN ingredients g ON g.id = i.stock_id WHERE l.order_id = ? ORDER BY l.id', orderId);
 const row = (c: Ctx, orderId: number): OrderRow => {
   const o = c.db.get<OrderRow>('SELECT * FROM orders WHERE id = ?', orderId);
   if (!o) throw new AppError('NOT_FOUND', 'This order no longer exists.');
@@ -73,6 +73,21 @@ function takePayment(c: Ctx, o: { id: number; channel: Channel; total: number },
   c.db.run("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?", c.now.getTime(), o.id);
 }
 
+/** Adds to an open order. Loose goods get a line of their own, because every weight is different. */
+export function addLine(c: Ctx, orderId: number, itemId: number, qty: number, weight: number | null = null): void {
+  const o = openRow(c, orderId);
+  const item = c.db.get<{ name: string; price: number; online_price: number | null; gst_bp: number; sell_by: string; hsn: string }>('SELECT * FROM items WHERE id = ? AND active = 1', itemId);
+  if (!item) throw new AppError('NOT_FOUND', 'This dish is not on the menu any more.');
+  const listed = isPlatform(o.channel) ? item.online_price ?? item.price : item.price;
+  if ((item.sell_by === 'weight') !== (weight !== null)) throw new AppError('INPUT', item.sell_by === 'weight' ? `Enter the weight of ${item.name}.` : `${item.name} is sold by the piece.`);
+  const price = weight === null ? listed : Math.round((listed * weight) / 1000);
+  const same = weight === null ? c.db.get<{ id: number }>("SELECT id FROM order_lines WHERE order_id = ? AND item_id = ? AND price = ? AND note = ''", o.id, itemId, price) : undefined;
+  if (same) c.db.run('UPDATE order_lines SET qty = qty + ? WHERE id = ?', qty, same.id);
+  else c.db.run('INSERT INTO order_lines (order_id, item_id, name, price, gst_bp, qty, weight, rate, hsn) VALUES (?,?,?,?,?,?,?,?,?)', o.id, itemId, item.name, price, item.gst_bp, qty, weight, weight === null ? null : listed, item.hsn);
+}
+export const openShopSale = (c: Ctx): number =>
+  c.db.run("INSERT INTO orders (channel, workflow, opened_at, opened_by) VALUES ('takeaway', 'shop', ?, ?)", c.now.getTime(), c.user.id);
+
 const channel = oneOf(...(Object.keys(CHANNELS) as Channel[]));
 const payment = obj({ method: oneOf('cash', 'upi', 'card', 'platform'), amount: int(0, 1e9) });
 const customer = { customerName: str(80), customerPhone: str(20), customerAddress: str(200), customerGstin: str(15), platformRef: str(40) };
@@ -81,14 +96,15 @@ export const orders = {
   /** Everything the billing screen needs to show what is going on right now. */
   'orders.board': read('cashier', none, (c) => c.db.all<{
     id: number; channel: Channel; status: 'open' | 'billed'; table_id: number | null; table_name: string | null; customer_name: string; platform_ref: string;
-    opened_at: number; bill_no: string | null; total: number; items: number; unsent: number;
+    opened_at: number; bill_no: string | null; total: number; items: number; unsent: number; workflow: 'restaurant' | 'shop';
   }>(`
-    SELECT o.id, o.channel, o.status, o.table_id, t.name AS table_name, o.customer_name, o.platform_ref, o.opened_at, o.bill_no, o.total,
+    SELECT o.id, o.channel, o.status, o.table_id, t.name AS table_name, o.customer_name, o.platform_ref, o.opened_at, o.bill_no, o.total, o.workflow,
       COALESCE(SUM(l.qty), 0) AS items, COALESCE(SUM(MAX(l.qty - l.sent_qty, 0)), 0) AS unsent
     FROM orders o LEFT JOIN tables t ON t.id = o.table_id LEFT JOIN order_lines l ON l.order_id = o.id
     WHERE o.status IN ('open', 'billed') GROUP BY o.id ORDER BY o.id`).map((o) => (o.status === 'open' ? { ...o, total: viewOrder(c, o.id).total } : o))),
   'orders.get': read('cashier', obj({ orderId: id }), (c, p) => viewOrder(c, p.orderId)),
   'orders.open': write('cashier', obj({ channel, tableId: opt(id) }), (c, p) => {
+    needs(c, 'restaurant');
     if ((p.channel === 'dinein') !== (p.tableId !== null)) throw new AppError('INPUT', 'Choose a table for dine-in orders.');
     if (p.tableId) {
       const existing = c.db.get<{ id: number }>("SELECT id FROM orders WHERE table_id = ? AND status = 'open'", p.tableId);
@@ -96,17 +112,11 @@ export const orders = {
     }
     return c.db.run('INSERT INTO orders (channel, table_id, opened_at, opened_by) VALUES (?,?,?,?)', p.channel, p.tableId, c.now.getTime(), c.user.id);
   }),
-  'orders.addItem': write('cashier', obj({ orderId: id, itemId: id, qty: int(1, 500) }), (c, p) => {
-    const o = openRow(c, p.orderId);
-    const item = c.db.get<{ name: string; price: number; online_price: number | null; gst_bp: number }>('SELECT * FROM items WHERE id = ? AND active = 1', p.itemId);
-    if (!item) throw new AppError('NOT_FOUND', 'This dish is not on the menu any more.');
-    const price = isPlatform(o.channel) ? item.online_price ?? item.price : item.price;
-    const same = c.db.get<{ id: number }>("SELECT id FROM order_lines WHERE order_id = ? AND item_id = ? AND price = ? AND note = ''", o.id, p.itemId, price);
-    if (same) c.db.run('UPDATE order_lines SET qty = qty + ? WHERE id = ?', p.qty, same.id);
-    else c.db.run('INSERT INTO order_lines (order_id, item_id, name, price, gst_bp, qty) VALUES (?,?,?,?,?,?)', o.id, p.itemId, item.name, price, item.gst_bp, p.qty);
-    return viewOrder(c, o.id);
+  'orders.addItem': write('cashier', obj({ orderId: id, itemId: id, qty: int(1, 9999) }), (c, p) => {
+    addLine(c, p.orderId, p.itemId, p.qty);
+    return viewOrder(c, p.orderId);
   }),
-  'orders.setLine': write('cashier', obj({ orderId: id, lineId: id, qty: int(0, 500), note: str(80) }), (c, p) => {
+  'orders.setLine': write('cashier', obj({ orderId: id, lineId: id, qty: int(0, 9999), note: str(80) }), (c, p) => {
     const o = openRow(c, p.orderId);
     const l = linesOf(c, o.id).find((x) => x.id === p.lineId);
     if (!l) throw new AppError('NOT_FOUND', 'This line was already removed.');
@@ -155,7 +165,7 @@ export const orders = {
     lines.forEach((l, i) => {
       let cost = 0;
       for (const r of c.db.all<{ ingredient_id: number; qty: number }>('SELECT ingredient_id, qty FROM recipes WHERE item_id = ?', l.item_id)) {
-        cost -= moveStock(c, r.ingredient_id, -r.qty * l.qty, 'sale', { orderId: o.id });
+        cost -= moveStock(c, r.ingredient_id, -r.qty * l.qty * (l.weight === null ? 1 : l.weight / 1000), 'sale', { orderId: o.id });
       }
       cost = Math.round(cost);
       foodCost += cost;
@@ -203,8 +213,8 @@ export const orders = {
     const args = [p.from, p.to, p.channel, p.status, p.search];
     return {
       total: c.db.value(`SELECT COUNT(*) FROM orders o WHERE ${where}`, ...args),
-      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null }>(`
-        SELECT o.id, o.bill_no, o.day, o.billed_at, o.channel, o.status, t.name AS table_name, o.customer_name, o.total,
+      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null; workflow: 'restaurant' | 'shop' }>(`
+        SELECT o.id, o.bill_no, o.day, o.billed_at, o.channel, o.status, t.name AS table_name, o.customer_name, o.total, o.workflow,
           (SELECT group_concat(method) FROM payments WHERE order_id = o.id) AS methods
         FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE ${where} ORDER BY o.billed_at DESC, o.id DESC LIMIT 100 OFFSET ?6`, ...args, p.offset),
     };

@@ -1,8 +1,12 @@
 # MyWindowsApp
 
-A restaurant management app for Windows 10 and 11, made with Electron, React and SQLite. It works offline, updates itself from GitHub Releases, and restores the previous version when an update does not work.
+A billing and management app for restaurants and shops on Windows 10 and 11, made with Electron, React and SQLite. It works offline, updates itself from GitHub Releases, and restores the previous version when an update does not work.
 
 - [Using the restaurant app](docs/RESTAURANT.md)
+- [Using shop billing](docs/POS_WORKFLOW.md) and [business types](docs/BUSINESS_MODULES.md)
+- [What is done and what comes next](docs/PRODUCTION_ROADMAP.md), [audit](docs/PROJECT_AUDIT.md), [test report](docs/TESTING_REPORT.md)
+- [One app for many businesses](docs/UNIVERSAL_ARCHITECTURE.md): [database](docs/DATABASE_DOCUMENTATION.md), [stock](docs/INVENTORY_ARCHITECTURE.md), [payments](docs/PAYMENT_ARCHITECTURE.md), [security](docs/SECURITY_REVIEW.md)
+- [Installing and releasing](docs/DEPLOYMENT_GUIDE.md), [changelog](docs/CHANGELOG.md)
 - [How it works and why it is built this way](docs/ARCHITECTURE.md)
 - [Going live: keys, signing, costs, SmartScreen](docs/RELEASING.md)
 
@@ -50,8 +54,8 @@ For every later version: edit `RELEASE_NOTES.md` and commit all your changes, ru
 
 ```
 src/updater/     Update engine. No Electron code, so it is fully testable.
-src/core/        Restaurant rules, database, analysis. No Electron code.
-src/net/         Encrypted connection between PCs in one restaurant.
+src/core/        Business rules, database, analysis. No Electron code.
+src/net/         Encrypted connection between PCs in one business.
 src/main/        Electron main process: index.ts chooses between app and supervisor mode.
 src/preload/     The only bridge between the page and the main process.
 src/renderer/    React interface.

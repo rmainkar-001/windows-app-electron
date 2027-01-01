@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { app, safeStorage } from 'electron';
 import { type BranchSummary, branchFile, branchSummary, readBranch } from '../core/branches';
 import { checkBackup } from '../core/db';
-import { fillDemo } from '../core/demo';
+import { type DemoKind, fillDemo } from '../core/demo';
+import { fillShopDemo } from '../core/demoShop';
 import type { User } from '../core/method';
 import { PROTOCOL, type Reply, Service } from '../core/service';
 import { AppError } from '../core/validate';
@@ -14,8 +15,8 @@ import { isoDay } from '../shared/format';
 import type { DeviceSettings, Mode } from '../shared/types';
 import type { Logger } from '../updater/logger';
 
-interface Saved extends DeviceSettings { mode: Mode; share: boolean; address: string; code: string; branchId: string; branchFolder: string; counterCode: string }
-const DEFAULTS: Saved = { mode: 'unset', share: false, address: '', code: '', branchId: '', branchFolder: '', counterCode: '', receiptPrinter: '', kitchenPrinter: '', paper: 80, printBill: true, printKitchen: true, backupFolder: '' };
+interface Saved extends DeviceSettings { mode: Mode; share: boolean; address: string; code: string; branchId: string; branchFolder: string; counterCode: string; demoKind: DemoKind }
+const DEFAULTS: Saved = { mode: 'unset', share: false, address: '', code: '', branchId: '', branchFolder: '', counterCode: '', demoKind: 'restaurant', receiptPrinter: '', kitchenPrinter: '', paper: 80, printBill: true, printKitchen: true, backupFolder: '' };
 const KEEP_BACKUPS = 30;
 
 /** What this PC is: the main PC with the data, a counter PC, or a look around with sample data. */
@@ -45,11 +46,13 @@ export class Host {
     writeFileSync(`${this.#file}.tmp`, JSON.stringify(this.saved, null, 2));
     renameSync(`${this.#file}.tmp`, this.#file);
   }
-  /** The connection code is a password, so Windows encrypts it for this user account. */
-  #lock = (code: string) => (safeStorage.isEncryptionAvailable() ? `enc:${safeStorage.encryptString(code).toString('base64')}` : `raw:${code}`);
-  #unlock(locked: string): string {
-    const [kind, value = ''] = [locked.slice(0, 4), locked.slice(4)];
-    try { return kind === 'enc:' ? safeStorage.decryptString(Buffer.from(value, 'base64')) : value; } catch { return ''; }
+  /**
+   * Saved as it is, next to the data file it gives access to, which Windows protects for this user.
+   * Encrypting it with safeStorage was not safe against power cuts: its key reaches the disk later.
+   * Older versions did that, so such codes are still read. null = missing or not readable.
+   */
+  #unlock(saved: string): string | null {
+    try { return readCode(saved.startsWith('enc:') ? safeStorage.decryptString(Buffer.from(saved.slice(4), 'base64')) : saved.replace(/^raw:/, '')); } catch { return null; }
   }
 
   async start(): Promise<void> {
@@ -58,7 +61,10 @@ export class Host {
       this.service = new Service(this.#dataFile, (event, data) => this.log('error', event, data));
       if (!this.quiet) { this.dailyBackup(); await this.#share(); }
     } else if (this.saved.mode === 'demo') this.#openDemo();
-    else if (this.saved.mode === 'counter') this.#client = new LanClient(this.saved.address, DEFAULT_PORT, this.#unlock(this.saved.counterCode));
+    else if (this.saved.mode === 'counter') {
+      const code = this.#unlock(this.saved.counterCode);
+      if (code) this.#client = new LanClient(this.saved.address, DEFAULT_PORT, code, 8000, (reason) => this.log('warn', 'counter.offline', { reason }));
+    }
   }
   stop(): void {
     this.#server?.closeAllConnections();
@@ -71,20 +77,26 @@ export class Host {
     this.shareProblem = null;
     if (!this.saved.share || !this.service) return;
     const service = this.service;
+    const code = this.#unlock(this.saved.code);
+    if (!code) { // never share without a real code
+      this.save({ share: false, code: '' });
+      this.shareProblem = 'The connection code was lost, so sharing was turned off. Turn it on again and enter the new code on the other counters.';
+      return;
+    }
     try {
-      this.#server = await startLanServer({ port: DEFAULT_PORT, code: this.#unlock(this.saved.code), handle: (r) => service.handle(r) });
+      this.#server = await startLanServer({ port: DEFAULT_PORT, code, handle: (r) => service.handle(r) });
     } catch (e) {
       this.log('error', 'share.failed', { error: String(e) });
       this.shareProblem = 'Other PCs cannot connect, because another program uses the same network port. Restart this PC.';
     }
   }
   #openDemo(): void {
-    const dir = join(app.getPath('userData'), 'demo');
+    const dir = join(app.getPath('userData'), this.saved.demoKind === 'shop' ? 'demo-shop' : 'demo');
     const file = join(dir, `sample-${isoDay(new Date())}.db`);
     const fresh = !existsSync(file);
     if (fresh) rmSync(dir, { recursive: true, force: true }); // so the sample always ends today
     this.service = new Service(file, (event, data) => this.log('error', event, data));
-    if (this.service.needsSetup) { fillDemo(this.service); this.service.createReports(); }
+    if (this.service.needsSetup) { (this.saved.demoKind === 'shop' ? fillShopDemo : fillDemo)(this.service); this.service.createReports(); }
     const owner = this.service.db.get<User>("SELECT id, name, role FROM staff WHERE role = 'owner'")!;
     this.#token = this.service.startSession(owner.id);
     this.user = { ...owner };
@@ -93,6 +105,7 @@ export class Host {
   async call(method: string, params: unknown): Promise<Reply> {
     const request = { token: this.#token, method, params, requestId: randomUUID(), protocol: PROTOCOL };
     const reply = this.service ? this.service.handle(request) : this.#client ? await this.#client.call(request)
+      : this.saved.mode === 'counter' ? { ok: false as const, code: 'OFFLINE', message: 'The saved connection code cannot be read. Enter the address and code again.', revision: 0 }
       : { ok: false as const, code: 'SETUP', message: 'Set up this PC first.', revision: 0 };
     if (reply.ok && (method === 'auth.login' || method === 'setup.create')) {
       const { token, user } = reply.result as { token: string; user: User }; // the page never sees the token
@@ -121,7 +134,11 @@ export class Host {
   }
   #mustBeFree(): void { if (this.saved.mode !== 'demo' && this.user) throw new AppError('CONFLICT', 'Sign out first.'); }
   startMain = (): Promise<void> => this.#use('main');
-  startDemo = (): Promise<void> => this.#use('demo');
+  async startDemo(kind: DemoKind): Promise<void> {
+    this.#mustBeFree();
+    if (kind !== this.saved.demoKind) { if (this.saved.mode === 'demo') this.stop(); this.save({ demoKind: kind }); }
+    await this.#use('demo');
+  }
   async startCounter(): Promise<void> {
     if (!this.saved.address || !this.saved.counterCode) throw new AppError('CONFLICT', 'Enter the address and code first.');
     await this.#use('counter');
@@ -135,7 +152,7 @@ export class Host {
     const reply = await client.call({ token: null, method: 'auth.people', params: {}, requestId: randomUUID(), protocol: PROTOCOL });
     client.close();
     if (!reply.ok) throw new AppError('OFFLINE', reply.code === 'OFFLINE' ? 'No connection. Check the address and the code, that the app is open on the main PC, and that Windows Firewall there allows this app on private networks.' : reply.message);
-    this.save({ mode: 'counter', address, counterCode: this.#lock(code) });
+    this.save({ mode: 'counter', address, counterCode: code });
     await this.start();
   }
   async setSharing(on: boolean): Promise<void> {
@@ -144,13 +161,13 @@ export class Host {
     this.#server?.closeAllConnections();
     this.#server?.close();
     this.#server = null;
-    this.save({ share: on, code: on ? this.#lock(createCode()) : '' }); // a new code each time locks old PCs out
+    this.save({ share: on, code: on ? createCode() : '' }); // a new code each time locks old PCs out
     await this.#share();
     if (this.shareProblem) throw new AppError('CONFLICT', this.shareProblem);
   }
   sharingDetails(): { addresses: string[]; code: string } {
     this.requireOwner();
-    return { addresses: localAddresses(), code: showCode(this.#unlock(this.saved.code)) };
+    return { addresses: localAddresses(), code: showCode(this.#unlock(this.saved.code) ?? '') };
   }
 
   #ownSummary(): BranchSummary | null {

@@ -1,5 +1,8 @@
 import { type ButtonHTMLAttributes, Component, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useEffect, useId, useRef, useState } from 'react';
-import { addDays, dayLabel, isoDay } from '../shared/format';
+import { addDays, count, dayLabel, isoDay } from '../shared/format';
+import { t } from './words';
+
+const say = (x: ReactNode): ReactNode => (typeof x === 'string' ? t(x) : x);
 
 type Kind = 'main' | 'plain' | 'danger' | 'quiet';
 export const Button = ({ kind = 'plain', className = '', ...p }: ButtonHTMLAttributes<HTMLButtonElement> & { kind?: Kind }) =>
@@ -9,9 +12,9 @@ export function Field({ label, hint, wide, ...p }: InputHTMLAttributes<HTMLInput
   const id = useId();
   return (
     <div className={`field${wide ? ' wide' : ''}`}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{t(label)}</label>
       <input id={id} aria-describedby={hint ? `${id}h` : undefined} {...p} />
-      {hint && <small id={`${id}h`}>{hint}</small>}
+      {hint && <small id={`${id}h`}>{say(hint)}</small>}
     </div>
   );
 }
@@ -19,9 +22,9 @@ export function Select({ label, hint, wide, children, ...p }: SelectHTMLAttribut
   const id = useId();
   return (
     <div className={`field${wide ? ' wide' : ''}`}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id}>{t(label)}</label>
       <select id={id} {...p}>{children}</select>
-      {hint && <small>{hint}</small>}
+      {hint && <small>{say(hint)}</small>}
     </div>
   );
 }
@@ -55,41 +58,42 @@ export function FormDialog({ title, save, onSave, onClose, children, wide, extra
   );
 }
 export function Confirm({ title, text, action, onYes, onClose }: { title: string; text: string; action: string; onYes: () => Promise<boolean>; onClose: () => void }) {
-  return <FormDialog title={title} save={action} onSave={onYes} onClose={onClose}><p className="wide">{text}</p></FormDialog>;
+  return <FormDialog title={title} save={action} onSave={onYes} onClose={onClose}><p className="wide">{t(text)}</p></FormDialog>;
 }
 
 export const Page = ({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) =>
-  <div className="page"><header className="page-head"><h1>{title}</h1><div className="actions">{actions}</div></header>{children}</div>;
+  <div className="page"><header className="page-head"><h1>{t(title)}</h1><div className="actions">{actions}</div></header>{children}</div>;
 export const Panel = ({ title, actions, children, className = '' }: { title?: string; actions?: ReactNode; children: ReactNode; className?: string }) => (
   <section className={`panel ${className}`}>{(title || actions) && <header><h2>{title}</h2><div className="actions">{actions}</div></header>}{children}</section>
 );
-export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><p>{children}</p>{action}</div>;
+export const Empty = ({ children, action }: { children: ReactNode; action?: ReactNode }) => <div className="empty"><p>{say(children)}</p>{action}</div>;
 export const Loading = ({ error }: { error: string | null }) => <div className="empty"><p role={error ? 'alert' : 'status'}>{error ?? 'Loading…'}</p></div>;
 export function Tabs<T extends string>({ value, options, onChange, label }: { value: T; options: Record<T, string>; onChange: (v: T) => void; label: string }) {
-  return <div className="tabs" role="group" aria-label={label}>{(Object.keys(options) as T[]).map((k) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}>{options[k]}</button>)}</div>;
+  return <div className="tabs" role="group" aria-label={label}>{(Object.keys(options) as T[]).map((k) => <button key={k} type="button" aria-pressed={k === value} onClick={() => onChange(k)}>{t(options[k])}</button>)}</div>;
 }
 
 export interface Column<T> { head: string; cell: (row: T) => ReactNode; right?: boolean; sort?: (row: T) => number | string }
 export function Table<T>({ rows, columns, id, onRow, empty = 'Nothing here yet.' }: { rows: T[]; columns: Column<T>[]; id: (row: T) => string | number; onRow?: (row: T) => void; empty?: ReactNode }) {
   const [order, setOrder] = useState<{ i: number; up: boolean } | null>(null);
+  const [all, setAll] = useState(false); // drawing thousands of rows would make the screen slow
   if (!rows.length) return <Empty>{empty}</Empty>;
   const by = order && columns[order.i]!.sort;
   const sorted = by ? [...rows].sort((a, b) => { const x = by(a); const y = by(b); return (x < y ? -1 : x > y ? 1 : 0) * (order.up ? 1 : -1); }) : rows;
   return (
-    <div className="scroll"><table className="data">
+    <><div className="scroll"><table className="data">
       <thead><tr>{columns.map((c, i) => (
         <th key={c.head || i} className={c.right ? 'right' : ''} aria-sort={order?.i === i ? (order.up ? 'ascending' : 'descending') : undefined}>
-          {c.sort ? <button type="button" onClick={() => setOrder({ i, up: order?.i === i ? !order.up : !c.right })}>{c.head}{order?.i === i ? (order.up ? ' ↑' : ' ↓') : ''}</button> : c.head}
+          {c.sort ? <button type="button" onClick={() => setOrder({ i, up: order?.i === i ? !order.up : !c.right })}>{t(c.head)}{order?.i === i ? (order.up ? ' ↑' : ' ↓') : ''}</button> : t(c.head)}
         </th>))}</tr></thead>
-      <tbody>{sorted.map((r) => (
+      <tbody>{(all ? sorted : sorted.slice(0, 300)).map((r) => (
         <tr key={id(r)} className={onRow ? 'click' : ''} onClick={onRow ? (e) => { if (!(e.target as HTMLElement).closest('button,input,select,a')) onRow(r); } : undefined}>
           {columns.map((c, i) => <td key={c.head || i} className={c.right ? 'right' : ''}>{onRow && i === 0 ? <button type="button" className="row-link" onClick={() => onRow(r)}>{c.cell(r)}</button> : c.cell(r)}</td>)}
         </tr>))}</tbody>
-    </table></div>
+    </table></div>{!all && sorted.length > 300 && <div className="pager"><span>300 of {count(sorted.length)}</span><Button onClick={() => setAll(true)}>Show all</Button></div>}</>
   );
 }
 export const Figure = ({ label, value, note, bad }: { label: string; value: string; note?: ReactNode; bad?: boolean }) =>
-  <div className={`figure${bad ? ' bad' : ''}`}><span>{label}</span><strong>{value}</strong>{note && <small>{note}</small>}</div>;
+  <div className={`figure${bad ? ' bad' : ''}`}><span>{t(label)}</span><strong>{value}</strong>{note && <small>{say(note)}</small>}</div>;
 export const Tag = ({ tone = 'plain', children }: { tone?: 'plain' | 'good' | 'warn' | 'bad'; children: ReactNode }) => <span className={`tag ${tone}`}>{children}</span>;
 
 export interface Bar { key: string; label: string; value: number; tip: string; soft?: boolean }
@@ -159,6 +163,22 @@ export function csv(head: string[], rows: (string | number)[][]): string {
     return /[",\n]/.test(s) ? `"${s.replaceAll('"', '""')}"` : s;
   };
   return [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n');
+}
+
+/** Reads a CSV file as rows of cells. The first row is the heading and is left out. */
+export function readCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let quoted = false;
+  const s = `${text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\n+$/, '')}\n`;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i]!;
+    if (quoted) { if (ch === '"') { if (s[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += ch; }
+    else if (ch === '"') quoted = true;
+    else if (ch === ',' || ch === '\n') { row.push(cell.trim()); cell = ''; if (ch === '\n') { rows.push(row); row = []; } } else cell += ch;
+  }
+  return rows.slice(1).filter((r) => r.some(Boolean));
 }
 
 /** A fault in one screen must not take the others, above all billing, with it. */

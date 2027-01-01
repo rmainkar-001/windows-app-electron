@@ -28,18 +28,18 @@ export function billHtml(o: OrderView, s: Settings, paper: 80 | 58): string {
     ${s.gstin && s.gstScheme !== 'unregistered' ? `<p>GSTIN ${e(s.gstin)}</p>` : ''}${s.fssai ? `<p>FSSAI ${e(s.fssai)}</p>` : ''}</div>
     <hr><p class="c b">${e(title)}</p>${o.status === 'void' ? '<p class="void">CANCELLED</p>' : ''}
     <table>${row(o.bill_no ? `No. ${e(o.bill_no)}` : 'Not billed yet', e(new Date(o.billed_at ?? o.opened_at).toLocaleDateString('en-IN')))}
-    ${row(o.table_name ? `Table ${e(o.table_name)}` : e(CHANNELS[o.channel]), e(time(o.billed_at ?? o.opened_at)))}</table>
+    ${row(o.workflow === 'shop' ? 'Counter sale' : o.table_name ? `Table ${e(o.table_name)}` : e(CHANNELS[o.channel]), e(time(o.billed_at ?? o.opened_at)))}</table>
     ${platform && o.platform_ref ? `<p>Order ID ${e(o.platform_ref)}</p>` : ''}
     ${[o.customer_name, o.customer_phone, o.customer_address, o.customer_gstin && `GSTIN ${o.customer_gstin}`].filter(Boolean).map((x) => `<p>${e(x as string)}</p>`).join('')}
     <hr><table><tr><th>Item</th><th class="r">Qty</th><th class="r">Rate</th><th class="r">Amount</th></tr>
-    ${o.lines.map((l) => `<tr><td>${e(l.name)}</td><td class="r">${l.qty}</td><td class="r">${amount(l.price)}</td><td class="r">${amount(l.price * l.qty)}</td></tr>`).join('')}</table>
+    ${o.lines.map((l) => `<tr><td>${e(l.name)}${l.hsn && registered ? `<div class="s">HSN ${e(l.hsn)}</div>` : ''}</td><td class="r">${l.weight === null ? l.qty : `${l.qty > 1 ? `${l.qty} × ` : ''}${(l.weight / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${l.unit === 'ml' ? 'l' : 'kg'}`}</td><td class="r">${amount(l.rate ?? l.price)}</td><td class="r">${amount(l.price * l.qty)}</td></tr>`).join('')}</table>
     <hr><table>${o.discount || o.rates.length || o.round_off ? row('Subtotal', amount(o.subtotal)) : ''}${o.discount ? row('Discount', `-${amount(o.discount)}`) : ''}
     ${o.rates.length && (s.pricesIncludeTax || o.discount) ? row('Taxable value', amount(o.taxable)) : ''}
     ${o.rates.filter((r) => r.gstBp).map((r) => row(`CGST ${half(r.gstBp)}`, amount(r.cgst)) + row(`SGST ${half(r.gstBp)}`, amount(r.sgst))).join('')}
     ${o.round_off ? row('Round off', amount(o.round_off)) : ''}${row('Total', `₹${amount(o.total)}`, 'big')}</table>
     ${o.payments.length && !platform ? `<table>${o.payments.map((p) => row(`Paid by ${METHODS[p.method]}`, amount(p.amount))).join('')}</table>` : ''}
     ${platform ? `<p class="s">GST on this order is paid by ${CHANNELS[o.channel]} under section 9(5) of the CGST Act. This is not a tax invoice.</p>` : ''}
-    ${registered ? '<p class="s">SAC 996331</p>' : ''}
+    ${registered && o.workflow === 'restaurant' ? '<p class="s">SAC 996331</p>' : ''}
     ${o.tax_mode === 'composition' ? '<p class="s">Composition taxable person, not eligible to collect tax on supplies.</p>' : ''}
     ${s.receiptFooter ? `<hr><p class="c">${e(s.receiptFooter)}</p>` : ''}`);
 }
@@ -51,22 +51,22 @@ export function kitchenHtml(t: ResultOf<'orders.sendToKitchen'>, paper: 80 | 58)
     <table class="kot">${t.lines.map((l) => `<tr><td>${l.qty}</td><td>${e(l.name)}${l.note ? `<div class="note">${e(l.note)}</div>` : ''}</td></tr>`).join('')}</table>`);
 }
 
-export function dailyHtml(r: DailyReport): string {
+export function dailyHtml(r: DailyReport, label: (text: string) => string = (x) => x, speak = label): string {
   const s = r.summary;
-  const table = (head: string[], rows: string[][]) => (rows.length ? `<table><tr>${head.map((h, i) => `<th${i ? ' class="r"' : ''}>${e(h)}</th>`).join('')}</tr>${rows.map((x) => `<tr>${x.map((v, i) => `<td${i ? ' class="r"' : ''}>${e(v)}</td>`).join('')}</tr>`).join('')}</table>` : '<p>None</p>');
-  const block = (title: string, body: string) => `<section><h2>${e(title)}</h2>${body}</section>`;
+  const table = (head: string[], rows: string[][]) => (rows.length ? `<table><tr>${head.map((h, i) => `<th${i ? ' class="r"' : ''}>${e(label(h))}</th>`).join('')}</tr>${rows.map((x) => `<tr>${x.map((v, i) => `<td${i ? ' class="r"' : ''}>${e(v)}</td>`).join('')}</tr>`).join('')}</table>` : '<p>None</p>');
+  const block = (title: string, body: string) => `<section><h2>${e(label(title))}</h2>${body}</section>`;
   return page(`@page { size: A4; margin: 14mm; } body { margin: 0; font: 12px/1.45 'Segoe UI', 'Nirmala UI', Mukta, sans-serif; color: #15242a; }
     h1 { font-size: 22px; margin: 0; } h2 { font-size: 14px; margin: 0 0 4px; } section { break-inside: avoid; margin-top: 16px; } .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
     table { width: 100%; border-collapse: collapse; } td, th { padding: 3px 0; border-bottom: 1px solid #d5dcde; text-align: left; } .r { text-align: right; font-variant-numeric: tabular-nums; } p { margin: 0; } li { margin-bottom: 3px; } ul { margin: 0; padding-left: 18px; }`, `
     <h1>${e(r.restaurant)}</h1><p>Daily report, ${e(longDay(r.day))}</p>
     <div class="cols">
-    ${block('Money', table(['', ''], [['Sales without GST', rupees(s.netSales)], ['Ingredients', rupees(-s.foodCost)], ['Wastage', rupees(-s.waste)], ['Stock count difference', rupees(-s.stockDifference)], ['Platform commission (estimate)', rupees(-s.commission)], ['Expenses', rupees(-s.expenses)], ['Profit', rupees(s.profit)]]))}
+    ${block('Money', table(['', ''], [['Sales without GST', rupees(s.netSales)], [label('Ingredients') === 'Ingredients' ? 'Ingredients' : 'Cost of goods', rupees(-s.foodCost)], ['Wastage', rupees(-s.waste)], ['Stock count difference', rupees(-s.stockDifference)], ['Platform commission (estimate)', rupees(-s.commission)], ['Expenses', rupees(-s.expenses)], ['Profit', rupees(s.profit)]]))}
     ${block('Orders', table(['', ''], [['Orders', count(s.orders)], ['Average bill', rupees(s.averageBill)], ['GST collected', rupees(s.gst)], ['Discounts', rupees(s.discount)], ['Unpaid bills', `${s.unpaid.count}, ${rupees(s.unpaid.total)}`], ['Cancelled bills', `${s.cancelled.count}, ${rupees(s.cancelled.total)}`], ['Stock value', rupees(r.stockValue)]]))}
-    ${block('Where orders came from', table(['', 'Orders', 'Sales'], s.byChannel.map((x) => [CHANNELS[x.channel], count(x.orders), rupees(x.sales)])))}
+    ${block('Where orders came from', table(['', 'Orders', 'Sales'], s.byChannel.map((x) => [label('dish') !== 'dish' && x.channel === 'takeaway' ? 'Counter sale' : CHANNELS[x.channel], count(x.orders), rupees(x.sales)])))}
     ${block('Money received, with GST', table(['', 'Amount'], s.byMethod.map((x) => [METHODS[x.method], rupees(x.amount)])))}
     ${block('Best-selling dishes', table(['Dish', 'Sold', 'Sales', 'Food cost'], [...s.byItem].sort((a, b) => b.qty - a.qty).slice(0, 10).map((x) => [x.name, count(x.qty), rupees(x.sales), x.sales && x.cost ? percent(x.cost / x.sales) : ''])))}
     ${block('Buy next', table(['Ingredient', 'Amount', 'Supplier'], r.buy.slice(0, 14).map((x) => [x.name, qty(x.qty, x.unit), x.supplier ?? ''])))}
     </div>
-    ${s.salesWithoutRecipe ? `<section><p>${e(rupees(s.salesWithoutRecipe))} of sales came from dishes without a recipe, so the real profit is lower.</p></section>` : ''}
-    ${block('What stands out', `<ul>${r.insights.map((i) => `<li><b>${e(i.title)}.</b> ${e(i.detail)}</li>`).join('')}</ul>`)}`);
+    ${s.salesWithoutRecipe ? `<section><p>${e(rupees(s.salesWithoutRecipe))} ${label('of sales came from dishes without a recipe, so the real profit is lower.')}</p></section>` : ''}
+    ${block('What stands out', `<ul>${r.insights.map((i) => `<li><b>${e(speak(i.title))}.</b> ${e(speak(i.detail))}</li>`).join('')}</ul>`)}`);
 }

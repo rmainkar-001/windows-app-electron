@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { addDays, bigUnit, count, dayLabel, isoDay, money, qty, rupees } from '../../shared/format';
 import type { ResultOf } from '../../shared/types';
 import { attempt, call, number, paise, rupeeText, toast, useBusy, useQuery } from '../api';
+import { t } from '../words';
 import { Button, Check, Confirm, Dialog, Empty, Field, FormDialog, Loading, Page, Panel, Select, Table, Tabs, Tag } from '../ui';
 
 const TABS = { buy: 'What to buy', orders: 'Purchase orders', suppliers: 'Suppliers', prices: 'Compare prices' };
@@ -29,7 +30,7 @@ function Suggestions({ onCreated }: { onCreated: () => void }) {
   const [change, setChange] = useState<Record<number, { supplierId?: number; packs?: string }>>({});
   const [busy, run] = useBusy();
   if (!data) return <Loading error={error} />;
-  if (!data.length) return <Empty>Nothing to buy right now. Suggestions come from your stock, recipes and recent sales.</Empty>;
+  if (!data.length) return <Empty>Nothing to buy right now. Suggestions come from your stock and recent sales.</Empty>;
   const rows = data.map((s) => {
     const c = change[s.ingredientId] ?? {};
     const offer = s.alternatives.find((a) => a.supplierId === (c.supplierId ?? s.supplierId));
@@ -41,14 +42,14 @@ function Suggestions({ onCreated }: { onCreated: () => void }) {
   const set = (id: number, c: { supplierId?: number; packs?: string }) => setChange({ ...change, [id]: { ...change[id], ...c } });
   return (
     <>
-      <p className="muted">Based on expected sales, recipes, delivery time and how long each ingredient keeps.</p>
+      <p className="muted">{t('Based on expected sales, delivery time and how long each ingredient keeps.')}</p>
       <Table rows={rows} id={(r) => r.s.ingredientId} columns={[
         { head: 'Buy', cell: (r) => <input type="checkbox" aria-label={`Buy ${r.s.name}`} disabled={!r.offer} checked={r.on} onChange={(e) => { const n = new Set(off); if (e.target.checked) n.delete(r.s.ingredientId); else n.add(r.s.ingredientId); setOff(n); }} /> },
         { head: 'Ingredient', cell: (r) => <><strong>{r.s.name}</strong> {r.s.urgent && <Tag tone="bad">Today</Tag>}<small className="block">{r.s.reason}{r.s.onOrder > 0 && ` Already ordered: ${qty(r.s.onOrder, r.s.unit)}.`}</small></> },
         { head: 'Supplier', cell: (r) => (r.offer ? <select aria-label={`Supplier for ${r.s.name}`} value={r.offer.supplierId} onChange={(e) => set(r.s.ingredientId, { supplierId: Number(e.target.value), packs: undefined })}>{r.s.alternatives.map((a) => <option key={a.supplierId} value={a.supplierId}>{a.supplier}, {money(a.price)} for {qty(a.packQty, r.s.unit)}</option>)}</select> : <span className="muted">Add a price under Compare prices</span>) },
         { head: 'Packs', right: true, cell: (r) => r.offer && <input className="short" inputMode="decimal" aria-label={`Packs of ${r.s.name}`} value={r.text} onChange={(e) => set(r.s.ingredientId, { packs: e.target.value })} /> },
         { head: 'Cost', right: true, cell: (r) => (r.offer ? money(r.cost) : '') }]} />
-      <div className="bar-foot"><strong>{count(chosen.length)} ingredients, {rupees(chosen.reduce((s, r) => s + r.cost, 0))}</strong>
+      <div className="bar-foot"><strong>{count(chosen.length)} {t('ingredients')}, {rupees(chosen.reduce((s, r) => s + r.cost, 0))}</strong>
         <Button kind="main" disabled={busy || !chosen.length} onClick={() => void run(async () => { const ids = await call('purchases.fromSuggestions', { lines: chosen.map((r) => ({ supplierId: r.offer!.supplierId, ingredientId: r.s.ingredientId, packs: r.packs })) }); toast(`${ids.length} ${ids.length === 1 ? 'order' : 'orders'} created`); onCreated(); })}>Create purchase orders</Button></div>
     </>
   );
@@ -85,7 +86,7 @@ function NewOrder({ old, onClose }: { old?: PO; onClose: () => void }) {
           <label>Packs<input inputMode="decimal" value={l.packs} onChange={(e) => edit(i, { packs: e.target.value })} /></label>
           <label>₹ per pack<input inputMode="decimal" value={l.price} onChange={(e) => edit(i, { price: e.target.value })} /></label>
           <Button kind="quiet" aria-label={`Remove ${g?.name}`} onClick={() => setLines(lines.filter((_, k) => k !== i))}>✕</Button></div>); })}
-      <select className="wide" aria-label="Add ingredient" value="" disabled={!supplierId} onChange={(e) => add(Number(e.target.value))}><option value="" disabled>{supplierId ? 'Add an ingredient…' : 'Choose the supplier first'}</option>{stock.data?.filter((g) => !lines.some((l) => l.ingredientId === g.id)).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
+      <select className="wide" aria-label="Add ingredient" value="" disabled={!supplierId} onChange={(e) => add(Number(e.target.value))}><option value="" disabled>{supplierId ? t('Add an ingredient…') : 'Choose the supplier first'}</option>{stock.data?.filter((g) => !lines.some((l) => l.ingredientId === g.id)).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select>
     </FormDialog>
   );
 }

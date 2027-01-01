@@ -4,8 +4,8 @@
 
 The app opens with the same three choices every time. Changing between them never mixes or deletes data.
 
-1. Open the app and choose **Look around with sample data** to try everything. Nothing you do there counts.
-2. Click **Open my own restaurant**, then **Start my restaurant**. Enter your name, GST details, number of tables and a PIN.
+1. Open the app and choose **Look around with sample data** and **Sample restaurant** to try everything. Nothing you do there counts.
+2. Click **Open my own business**, then **Start my business**. Choose **Restaurant**, then enter your name, GST details, number of tables and a PIN.
 3. **Menu and recipes**: add categories and dishes, or save the Excel file, fill it in and import it (keep the CSV format).
 4. **Stock**: add ingredients with the amount and price you have now.
 5. **Menu and recipes**: open each dish and add its recipe. Stock, food cost, profit and purchase suggestions depend on recipes.

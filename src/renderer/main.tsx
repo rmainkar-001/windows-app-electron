@@ -8,7 +8,9 @@ import './styles.css';
 import { StrictMode, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { UpdateStatus } from '../shared/types';
-import { ask, attempt, refreshDevice, set, startSync, useStore } from './api';
+import { isShopOnly, type Module } from '../shared/business';
+import { useShopWords } from './words';
+import { ask, attempt, refreshDevice, set, startSync, useQuery, useStore } from './api';
 import { Analysis } from './screens/Analysis';
 import { Ask, clearChat } from './screens/Ask';
 import { Billing } from './screens/Billing';
@@ -16,18 +18,22 @@ import { Bills } from './screens/Bills';
 import { Branches } from './screens/Branches';
 import { Home } from './screens/Home';
 import { Menu } from './screens/Menu';
+import { Products } from './screens/Products';
 import { Purchases } from './screens/Purchases';
 import { Reports } from './screens/Reports';
 import { Settings } from './screens/Settings';
 import { Staff } from './screens/Staff';
+import { ShopBilling } from './screens/ShopBilling';
 import { SignIn, Welcome } from './screens/Start';
 import { Stock, WasteForm } from './screens/Stock';
-import { Button, Guard } from './ui';
+import { Button, Guard, Loading } from './ui';
 
-const SCREENS = { home: 'Today', billing: 'Billing', bills: 'Bills and orders', menu: 'Menu and recipes', stock: 'Stock', purchases: 'Purchases', staff: 'Staff', analysis: 'Analysis', ask: 'Ask', reports: 'Reports', branches: 'Branches', settings: 'Settings' };
+const SCREENS = { home: 'Today', billing: 'Billing', shop: 'Shop billing', bills: 'Bills and orders', menu: 'Menu and recipes', products: 'Products', stock: 'Stock', purchases: 'Purchases', staff: 'Staff', analysis: 'Analysis', ask: 'Ask', reports: 'Reports', branches: 'Branches', settings: 'Settings' };
 type Screen = keyof typeof SCREENS;
 export type Go = (to: Screen, tab?: string) => void;
-const CASHIER: Screen[] = ['home', 'billing', 'bills', 'staff'];
+const CASHIER: Screen[] = ['home', 'billing', 'shop', 'bills', 'staff'];
+const MODULE_OF: Partial<Record<Screen, Module>> = { billing: 'restaurant', menu: 'restaurant', shop: 'shop', products: 'shop', purchases: 'purchases', staff: 'staff', analysis: 'analysis', ask: 'analysis', branches: 'branches' };
+const SHOP_NAMES: Partial<Record<Screen, string>> = { shop: 'Billing', bills: 'Bills' };
 
 let reported = false;
 
@@ -64,12 +70,19 @@ function Shell({ status, onLeaveDemo }: { status: UpdateStatus | null; onLeaveDe
   const [at, setAt] = useState<{ screen: Screen; tab?: string; n: number }>({ screen: 'home', n: 0 });
   const [waste, setWaste] = useState(false);
   const go: Go = (screen, tab) => setAt((o) => ({ screen, tab, n: o.n + 1 }));
-  const shown = (Object.keys(SCREENS) as Screen[]).filter((s) => (user.role !== 'cashier' || CASHIER.includes(s)) && (s !== 'branches' || device.mode !== 'counter'));
+  const settings = useQuery('settings.get', {});
+  const kept = useRef(settings.data);
+  kept.current = settings.data ?? kept.current;
+  const modules = kept.current?.modules;
+  if (!modules) return <Loading error={settings.error} />;
+  const shop = isShopOnly(modules);
+  useShopWords(shop);
+  const shown = (Object.keys(SCREENS) as Screen[]).filter((s) => (!MODULE_OF[s] || modules.includes(MODULE_OF[s])) && (user.role !== 'cashier' || CASHIER.includes(s)) && (s !== 'branches' || device.mode !== 'counter'));
   const signOut = () => attempt(async () => { clearChat(); await ask(window.api.logout()); set({ user: null, device: { ...device, user: null } }); });
   return (
     <div className="shell">
       <nav aria-label="Main">
-        <ul>{shown.map((s) => <li key={s}><button type="button" aria-current={at.screen === s ? 'page' : undefined} onClick={() => go(s)}>{SCREENS[s]}</button></li>)}</ul>
+        <ul>{shown.map((s) => <li key={s}><button type="button" aria-current={at.screen === s ? 'page' : undefined} onClick={() => go(s)}>{(shop && SHOP_NAMES[s]) || SCREENS[s]}</button></li>)}</ul>
         <div className="who">
           {user.role === 'cashier' && <Button onClick={() => setWaste(true)}>Record wastage</Button>}
           {status?.state === 'ready' && user.role !== 'cashier' && <button type="button" className="update" onClick={() => void window.api.installUpdate()}>Version {status.latestVersion} is ready{status.mandatory ? ' and required' : ''}. Restart now</button>}
@@ -77,11 +90,11 @@ function Shell({ status, onLeaveDemo }: { status: UpdateStatus | null; onLeaveDe
         </div>
       </nav>
       <div className="content">
-        {device.mode === 'demo' && <p className="strip">Sample data. <button type="button" className="link" onClick={onLeaveDemo}>Open my own restaurant</button></p>}
+        {device.mode === 'demo' && <p className="strip">Sample data. <button type="button" className="link" onClick={onLeaveDemo}>Open my own business</button></p>}
         {!online && <p className="strip bad" role="alert">The main PC cannot be reached. Nothing can be saved until it is back.</p>}
         {device.backupProblem && user.role === 'owner' && <p className="strip bad" role="alert">{device.backupProblem}</p>}
-        <div className="screen" key={at.n}><Guard>
-          {at.screen === 'home' && <Home go={go} />}{at.screen === 'billing' && <Billing />}{at.screen === 'bills' && <Bills />}{at.screen === 'menu' && <Menu />}{at.screen === 'stock' && <Stock />}{at.screen === 'purchases' && <Purchases />}{at.screen === 'staff' && <Staff />}{at.screen === 'analysis' && <Analysis start={at.tab} />}{at.screen === 'ask' && <Ask />}{at.screen === 'reports' && <Reports />}{at.screen === 'branches' && <Branches />}{at.screen === 'settings' && <Settings status={status} />}
+        <div className="screen" key={`${at.n}${shop}`}><Guard>
+          {at.screen === 'home' && <Home go={go} />}{at.screen === 'billing' && <Billing />}{at.screen === 'shop' && <ShopBilling />}{at.screen === 'bills' && <Bills />}{at.screen === 'menu' && <Menu />}{at.screen === 'products' && <Products />}{at.screen === 'stock' && <Stock />}{at.screen === 'purchases' && <Purchases />}{at.screen === 'staff' && <Staff />}{at.screen === 'analysis' && <Analysis start={at.tab} />}{at.screen === 'ask' && <Ask />}{at.screen === 'reports' && <Reports />}{at.screen === 'branches' && <Branches />}{at.screen === 'settings' && <Settings status={status} />}
         </Guard></div>
       </div>
       {waste && <WasteForm onClose={() => setWaste(false)} />}

@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { money, percent } from '../../shared/format';
 import type { ResultOf } from '../../shared/types';
 import { ask, attempt, call, number, paise, rupeeText, toast, useQuery } from '../api';
-import { Button, Check, csv, Empty, Field, FormDialog, Loading, Page, Panel, Select, Table, Tag } from '../ui';
+import { Button, Check, csv, Empty, Field, FormDialog, Loading, Page, Panel, readCsv, Select, Table, Tag } from '../ui';
 import { Food } from './Billing';
 
 type Dish = ResultOf<'menu.list'>['items'][number];
@@ -42,19 +42,8 @@ export function Menu() {
 
 /** Reads the simple table that "Save as Excel file" makes. */
 function readMenu(text: string) {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = '';
-  let quoted = false;
-  const t = `${text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\n+$/, '')}\n`;
-  for (let i = 0; i < t.length; i++) {
-    const ch = t[i]!;
-    if (quoted) { if (ch === '"') { if (t[i + 1] === '"') { cell += '"'; i++; } else quoted = false; } else cell += ch; }
-    else if (ch === '"') quoted = true;
-    else if (ch === ',' || ch === '\n') { row.push(cell.trim()); cell = ''; if (ch === '\n') { rows.push(row); row = []; } } else cell += ch;
-  }
   const foods = { veg: 'veg', egg: 'egg', nonveg: 'nonveg' } as const;
-  return rows.slice(1).filter((r) => r.some(Boolean)).map((r, i) => {
+  return readCsv(text).map((r, i) => {
     const food = foods[(r[4] ?? 'veg').toLowerCase().replace(/[^a-z]/g, '').replace('vegetarian', 'veg') as 'veg'];
     const price = paise(r[2] ?? '');
     const gst = Math.round(number((r[3] ?? '5').replace('%', '') || '5') * 100);

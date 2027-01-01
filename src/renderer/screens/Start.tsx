@@ -1,4 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react';
+import { BUSINESS_TYPES, type BusinessType } from '../../shared/business';
 import type { Setup, User } from '../../shared/types';
 import { ask, refreshDevice, set, useBusy, useStore } from '../api';
 import { Button, Field, Select } from '../ui';
@@ -6,7 +7,7 @@ import { Button, Field, Select } from '../ui';
 /** Shown at every start: what should this PC open? */
 export function Welcome({ connect, onDone }: { connect: boolean; onDone: () => void }) {
   const device = useStore((s) => s.device)!;
-  const [step, setStep] = useState<'choose' | 'connect'>(connect ? 'connect' : 'choose');
+  const [step, setStep] = useState<'choose' | 'connect' | 'sample'>(connect ? 'connect' : 'choose');
   const [address, setAddress] = useState(device.address);
   const [code, setCode] = useState('');
   const [busy, run] = useBusy();
@@ -22,12 +23,23 @@ export function Welcome({ connect, onDone }: { connect: boolean; onDone: () => v
       </Centre>
     );
   }
+  if (step === 'sample') {
+    return (
+      <Centre title="Which sample?" text="Everything can be tried out. Nothing you do there counts.">
+        <div className="choices">
+          <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo('restaurant')))}><strong>Sample restaurant</strong><span>Tables, kitchen, recipes, Swiggy and Zomato. 90 days of sales.</span></button>
+          <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo('shop')))}><strong>Sample shop</strong><span>Barcodes, packed and loose goods, MRP and GST. 60 days of sales.</span></button>
+        </div>
+        <div className="actions"><Button onClick={() => setStep('choose')}>Back</Button></div>
+      </Centre>
+    );
+  }
   return (
     <Centre title="What do you want to open?" text="Each choice keeps its own data. You can change whenever you open the app.">
       <div className="choices">
-        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>{device.hasData ? 'Open my restaurant' : 'Start my restaurant'}</strong><span>{device.hasData ? 'Your real bills, stock and staff. Sign in with your PIN.' : 'This PC keeps your bills, stock and staff data.'}</span></button>
-        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startDemo()))}><strong>Look around with sample data</strong><span>A sample restaurant with 90 days of sales. Your own data is not touched.{device.share ? ' Other counters lose their connection until you open your restaurant again.' : ''}</span></button>
-        <button type="button" disabled={busy} onClick={() => (device.address ? void go(() => ask(window.api.startCounter())) : setStep('connect'))}><strong>Use as a second billing counter</strong><span>{device.address ? `Connects to the main PC at ${device.address}.` : 'Works on the data of the main PC in the same restaurant.'}</span></button>
+        <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>{device.hasData ? 'Open my business' : 'Start my business'}</strong><span>{device.hasData ? 'Your real bills, stock and staff. Sign in with your PIN.' : 'Restaurant, shop, showroom and more. This PC keeps your bills, stock and staff data.'}</span></button>
+        <button type="button" disabled={busy} onClick={() => setStep('sample')}><strong>Look around with sample data</strong><span>A restaurant or a shop with many days of sales. Your own data is not touched.{device.share ? ' Other counters lose their connection until you open your business again.' : ''}</span></button>
+        <button type="button" disabled={busy} onClick={() => (device.address ? void go(() => ask(window.api.startCounter())) : setStep('connect'))}><strong>Use as a second billing counter</strong><span>{device.address ? `Connects to the main PC at ${device.address}.` : 'Works on the data of the main PC in the same business.'}</span></button>
       </div>
     </Centre>
   );
@@ -48,7 +60,9 @@ export function SignIn({ onBack }: { onBack: (connect: boolean) => void }) {
 }
 
 function NewRestaurant({ onBack }: { onBack: () => void }) {
-  const [f, setF] = useState({ restaurantName: '', ownerName: '', pin: '', again: '', gstScheme: 'unregistered' as Setup['gstScheme'], gstin: '', tables: '8' });
+  const [f, setF] = useState({ restaurantName: '', ownerName: '', pin: '', again: '', gstScheme: 'unregistered' as Setup['gstScheme'], gstin: '', tables: '8', businessType: 'restaurant' as BusinessType });
+  const type = BUSINESS_TYPES[f.businessType];
+  const restaurant = (type.modules as readonly string[]).includes('restaurant');
   const [busy, run] = useBusy();
   const on = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const [wrong, setWrong] = useState('');
@@ -58,19 +72,20 @@ function NewRestaurant({ onBack }: { onBack: () => void }) {
     setWrong('');
     void run(async () => {
       const tables = Array.from({ length: Math.min(Math.max(Math.floor(Number(f.tables)) || 0, 0), 100) }, (_, i) => String(i + 1));
-      const { user } = await ask(window.api.setUp({ restaurantName: f.restaurantName, ownerName: f.ownerName, pin: f.pin, gstScheme: f.gstScheme, gstin: f.gstin, tables }));
+      const { user } = await ask(window.api.setUp({ restaurantName: f.restaurantName, ownerName: f.ownerName, pin: f.pin, gstScheme: f.gstScheme, gstin: f.gstin, tables: restaurant ? tables : [], businessType: f.businessType }));
       set({ user });
     });
   };
   return (
-    <Centre title="Your restaurant" text="You can change all of this later in Settings.">
+    <Centre title="Your business" text="You can change all of this later in Settings.">
       <form className="form" onSubmit={submit}>
-        <Field label="Restaurant name" value={f.restaurantName} onChange={on('restaurantName')} required autoFocus wide />
+        <Select label="Type of business" value={f.businessType} onChange={on('businessType')} autoFocus hint={type.later && `Billing and stock work now. Not in the app yet: ${type.later}.`}>{Object.entries(BUSINESS_TYPES).map(([k, b]) => <option key={k} value={k}>{b.name}</option>)}</Select>
+        <Field label="Business name" value={f.restaurantName} onChange={on('restaurantName')} required />
         <Select label="GST" value={f.gstScheme} onChange={on('gstScheme')}>
           <option value="unregistered">Not registered for GST</option><option value="regular">Registered, charges GST</option><option value="composition">Composition scheme</option>
         </Select>
         {f.gstScheme !== 'unregistered' ? <Field label="GSTIN" value={f.gstin} onChange={on('gstin')} required maxLength={15} /> : <span />}
-        <Field label="Number of tables" type="number" min={0} max={100} value={f.tables} onChange={on('tables')} hint="0 if you only do takeaway" />
+        {restaurant && <Field label="Number of tables" type="number" min={0} max={100} value={f.tables} onChange={on('tables')} hint="0 if you only do takeaway" />}
         <Field label="Your name (owner)" value={f.ownerName} onChange={on('ownerName')} required />
         <Field label="Your PIN" type="password" inputMode="numeric" pattern="\d{4,8}" title="4 to 8 numbers" value={f.pin} onChange={on('pin')} required hint="4 to 8 numbers. Write it down safely: it cannot be recovered." />
         <Field label="PIN again" type="password" inputMode="numeric" value={f.again} onChange={on('again')} required />

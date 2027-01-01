@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CHANNELS, count, dayLabel, EXPENSE_CATEGORIES, longDay, METHODS, money, percent, qty, rupees } from '../../shared/format';
 import type { ResultOf } from '../../shared/types';
 import { ask, attempt, call, paise, rupeeText, toast, useQuery } from '../api';
+import { inShop, t } from '../words';
 import { Button, csv, Empty, Field, Figure, FormDialog, Loading, Page, Panel, RangePicker, rangeName, rangeOf, Select, Table, Tabs, Tag } from '../ui';
 
 const TABS = { daily: 'Daily reports', expenses: 'Expenses', gst: 'GST', export: 'Excel export' };
@@ -27,8 +28,8 @@ function Daily() {
           <div className="figures"><Figure label="Sales without GST" value={rupees(s.netSales)} /><Figure label="Profit" value={rupees(s.profit)} bad={s.profit < 0} note={s.expenses ? `after ${rupees(s.expenses)} of expenses entered for this day` : undefined} /><Figure label="Bills" value={count(s.orders)} /><Figure label="Average bill" value={rupees(s.averageBill)} /><Figure label="Stock value" value={rupees(r.stockValue)} /></div>
           <div className="split">
             <Panel title="Money received, with GST"><ul className="lines">{s.byMethod.map((m) => <li key={m.method}><span>{METHODS[m.method]}</span><span>{money(m.amount)}</span></li>)}<li><span>Unpaid bills</span><span>{s.unpaid.count}, {money(s.unpaid.total)}</span></li><li><span>Cancelled bills</span><span>{s.cancelled.count}, {money(s.cancelled.total)}</span></li></ul></Panel>
-            <Panel title="Costs"><ul className="lines">{([['Ingredients', s.foodCost], ['Wastage', s.waste], ['Commission (estimate)', s.commission], ['Expenses', s.expenses], ['Discounts given', s.discount]] as const).map(([k, v]) => <li key={k}><span>{k}</span><span>{money(v)}</span></li>)}</ul></Panel>
-            <Panel title="Orders"><ul className="lines">{s.byChannel.map((x) => <li key={x.channel}><span>{CHANNELS[x.channel]}</span><span>{count(x.orders)}, {rupees(x.sales)}</span></li>)}</ul></Panel>
+            <Panel title="Costs"><ul className="lines">{([[inShop() ? 'Cost of goods' : 'Ingredients', s.foodCost], ['Wastage', s.waste], ['Commission (estimate)', s.commission], ['Expenses', s.expenses], ['Discounts given', s.discount]] as const).map(([k, v]) => <li key={k}><span>{k}</span><span>{money(v)}</span></li>)}</ul></Panel>
+            <Panel title="Orders"><ul className="lines">{s.byChannel.map((x) => <li key={x.channel}><span>{inShop() && x.channel === 'takeaway' ? 'Counter sales' : CHANNELS[x.channel]}</span><span>{count(x.orders)}, {rupees(x.sales)}</span></li>)}</ul></Panel>
             <Panel title="Buy next">{r.buy.length ? <ul className="lines">{r.buy.slice(0, 10).map((b) => <li key={b.name}><span>{b.name}</span><span>{qty(b.qty, b.unit)}</span></li>)}</ul> : <Empty>Nothing needed.</Empty>}</Panel>
           </div>
           <Panel title="What stands out"><ul className="insights">{r.insights.map((i) => <li key={i.title} className={i.tone}><strong>{i.title}</strong><span>{i.detail}</span></li>)}</ul></Panel>
@@ -44,7 +45,7 @@ function Expenses() {
   const { data, error } = useQuery('expenses.list', range);
   const [edit, setEdit] = useState<Expense | 'new' | null>(null);
   return <><div className="filters"><RangePicker value={range} onChange={setRange} /><span className="grow" /><Button kind="main" onClick={() => setEdit('new')}>Add expense</Button></div>
-    {!data ? <Loading error={error} /> : <><p><strong>Total {money(data.reduce((s, e) => s + e.amount, 0))}</strong> <span className="muted">Do not add ingredients here. They are counted when the dish is sold.</span></p>
+    {!data ? <Loading error={error} /> : <><p><strong>Total {money(data.reduce((s, e) => s + e.amount, 0))}</strong> <span className="muted">{t('Do not add ingredients here. They are counted when the dish is sold.')}</span></p>
       <Table rows={data} id={(r) => r.id} onRow={setEdit} empty="No expenses in this period." columns={[{ head: 'Date', cell: (r) => dayLabel(r.day), sort: (r) => r.day }, { head: 'Type', cell: (r) => r.category, sort: (r) => r.category }, { head: 'Note', cell: (r) => r.note }, { head: 'Entered by', cell: (r) => r.staff }, { head: 'Amount', right: true, cell: (r) => money(r.amount), sort: (r) => r.amount }]} /></>}
     {edit && <ExpenseForm e={edit === 'new' ? null : edit} onClose={() => setEdit(null)} />}</>;
 }
@@ -64,7 +65,7 @@ function Gst() {
   const file = () => attempt(async () => saved(await ask(window.api.saveFile(`GST bills ${range.from} to ${range.to}`, csv(['Bill', 'Date', 'Type', 'Customer GSTIN', 'Status', 'Taxable', 'CGST', 'SGST', 'Round off', 'Total'], data!.bills.map((b) => [b.bill_no, b.day, CHANNELS[b.channel], b.customer_gstin, b.status === 'void' ? 'Cancelled' : 'Valid', b.taxable / 100, b.cgst / 100, b.sgst / 100, b.round_off / 100, b.total / 100]))))));
   return <><div className="filters"><RangePicker value={range} onChange={setRange} /><span className="grow" /><Button disabled={!data?.bills.length} onClick={() => void file()}>Save bill list for Excel</Button></div>
     {!data ? <Loading error={error} /> : <><Panel title={`GST on your own bills, ${rangeName(range)}`}><Table rows={data.rates} id={(r) => r.gst_bp} empty="No GST was charged in this period." columns={[{ head: 'Rate', cell: (r) => percent(r.gst_bp / 10_000, r.gst_bp % 100 ? 2 : 0) }, { head: 'Bills', right: true, cell: (r) => count(r.bills) }, { head: 'Taxable', right: true, cell: (r) => money(r.taxable) }, { head: 'CGST', right: true, cell: (r) => money(r.cgst) }, { head: 'SGST', right: true, cell: (r) => money(r.sgst) }]} /></Panel>
-      <Panel title="Swiggy and Zomato sales, GST paid by them"><Table rows={data.platform} id={(r) => r.channel} empty="None in this period." columns={[{ head: 'App', cell: (r) => CHANNELS[r.channel] }, { head: 'Orders', right: true, cell: (r) => count(r.orders) }, { head: 'Sales', right: true, cell: (r) => money(r.sales) }]} /></Panel>
+      {!inShop() && <Panel title="Swiggy and Zomato sales, GST paid by them"><Table rows={data.platform} id={(r) => r.channel} empty="None in this period." columns={[{ head: 'App', cell: (r) => CHANNELS[r.channel] }, { head: 'Orders', right: true, cell: (r) => count(r.orders) }, { head: 'Sales', right: true, cell: (r) => money(r.sales) }]} /></Panel>}
       <p className="muted">Give these figures to your accountant. The app does not file GST returns.</p></>}</>;
 }
 
@@ -76,7 +77,7 @@ function Export() {
   const when = `${range.from} to ${range.to}`;
   return <><RangePicker value={range} onChange={setRange} />{!data ? <Loading error={error} /> : <div className="chips big">
     <Button onClick={() => save(`Sales by day ${when}`, csv(['Day', 'Bills', 'Sales without GST'], data.now.byDay.map((d) => [d.day, d.orders, d.sales / 100])))}>Sales by day</Button>
-    <Button onClick={() => save(`Sales by dish ${when}`, csv(['Dish', 'Sold', 'Sales without GST', 'Ingredients'], data.now.byItem.map((d) => [d.name, d.qty, d.sales / 100, d.cost / 100])))}>Sales by dish</Button>
-    <Button disabled={!stock.data} onClick={() => save('Stock', csv(['Ingredient', 'In stock', 'Unit', 'Value'], stock.data!.map((g) => [g.name, g.stock, g.unit, g.value / 100])))}>Stock now</Button></div>}
+    <Button onClick={() => save(`Sales by dish ${when}`, csv([t('Dish'), 'Sold', 'Sales without GST', inShop() ? 'Cost of goods' : 'Ingredients'], data.now.byItem.map((d) => [d.name, d.qty, d.sales / 100, d.cost / 100])))}>{t('Sales by dish')}</Button>
+    <Button disabled={!stock.data} onClick={() => save('Stock', csv([t('Ingredient'), 'In stock', 'Unit', 'Value'], stock.data!.map((g) => [g.name, g.stock, g.unit, g.value / 100])))}>Stock now</Button></div>}
     <p className="muted">The files open in Excel.</p></>;
 }

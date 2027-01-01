@@ -42,6 +42,7 @@ const DISHES: Dish[] = [
   ['Gulab Jamun', 'Desserts', 70, 'veg', 3, { Milk: 80, Maida: 20, Sugar: 50, Ghee: 10 }],
 ];
 const HISTORY = 90;
+export type DemoKind = 'restaurant' | 'shop';
 
 /** Fills an empty database with a believable restaurant by running it through the same code as real use. */
 export function fillDemo(service: Service, now = new Date()): void {

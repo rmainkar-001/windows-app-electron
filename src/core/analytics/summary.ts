@@ -45,12 +45,13 @@ export function summarise(c: Ctx, from: string, to: string): Summary {
     from, to, days, orders: t.orders, netSales: t.sales, gst: t.gst, collected: t.total, averageBill: t.orders ? Math.round(t.sales / t.orders) : 0, discount: t.discount,
     foodCost: t.food, waste, stockDifference, commission: t.commission, expenses, profit: t.sales - t.food - waste - stockDifference - t.commission - expenses,
     unpaid: group('billed'), cancelled: group('void'),
-    salesWithoutRecipe: db.value(`SELECT SUM(l.taxable) FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE ${DONE_O} AND NOT EXISTS (SELECT 1 FROM recipes r WHERE r.item_id = l.item_id)`, from, to),
+    salesWithoutRecipe: db.value(`SELECT SUM(l.taxable) FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id WHERE ${DONE_O}
+      AND (NOT EXISTS (SELECT 1 FROM recipes r WHERE r.item_id = l.item_id) OR (i.kind = 'product' AND l.cost = 0))`, from, to),
     byChannel: db.all<Summary['byChannel'][number]>(`SELECT channel, COUNT(*) AS orders, SUM(taxable) AS sales, SUM(commission) AS commission FROM orders WHERE ${DONE} GROUP BY channel`, from, to)
       .sort((a, b) => Object.keys(CHANNELS).indexOf(a.channel) - Object.keys(CHANNELS).indexOf(b.channel)),
     byMethod: db.all(`SELECT p.method, SUM(p.amount) AS amount FROM payments p JOIN orders o ON o.id = p.order_id WHERE o.status = 'paid' AND p.day BETWEEN ? AND ? GROUP BY p.method ORDER BY amount DESC`, from, to),
     byCategory: db.all(`SELECT k.name, SUM(l.taxable) AS sales FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id JOIN categories k ON k.id = i.category_id WHERE ${DONE_O} GROUP BY k.id ORDER BY sales DESC`, from, to),
-    byItem: db.all(`SELECT i.id, i.name, SUM(l.qty) AS qty, SUM(l.taxable) AS sales, SUM(l.cost) AS cost FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id WHERE ${DONE_O} GROUP BY i.id ORDER BY sales DESC`, from, to),
+    byItem: db.all(`SELECT i.id, i.name, SUM(l.qty * COALESCE(l.weight / 1000.0, 1)) AS qty, SUM(l.taxable) AS sales, SUM(l.cost) AS cost FROM order_lines l JOIN orders o ON o.id = l.order_id JOIN items i ON i.id = l.item_id WHERE ${DONE_O} GROUP BY i.id ORDER BY sales DESC`, from, to),
     byDay: Array.from({ length: Math.min(days, 400) }, (_, i) => perDay.get(addDays(from, i)) ?? { day: addDays(from, i), sales: 0, orders: 0 }),
     byHour: [...hours.values()].sort((a, b) => order(a.hour) - order(b.hour)),
     byExpense,

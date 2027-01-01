@@ -1,31 +1,36 @@
 import { randomBytes } from 'node:crypto';
+import { BUSINESS_TYPES, type BusinessType, isShopOnly, shopWords } from '../shared/business';
 import { isoDay } from '../shared/format';
 import { type Db, openDatabase } from './db';
 import { allowed, type Ctx, type Method, type Role, type User } from './method';
 import { menu } from './modules/menu';
 import { orders } from './modules/orders';
+import { products } from './modules/products';
 import { purchasing } from './modules/purchasing';
 import { createDueReports, reports } from './modules/reports';
 import { checkGst, loadSettings, saveSettings, type Settings, settings } from './modules/settings';
 import { expenses, pin as pinInput, staff, type StaffRow } from './modules/staff';
 import { stock } from './modules/stock';
 import { checkPin, hashPin } from './pin';
-import { AppError, id, list, none, obj, oneOf, str } from './validate';
+import { AppError, id, list, none, obj, oneOf, opt, str } from './validate';
 
-export const methods = { ...settings, ...menu, ...stock, ...orders, ...purchasing, ...staff, ...expenses, ...reports };
+export const methods = { ...settings, ...menu, ...stock, ...orders, ...products, ...purchasing, ...staff, ...expenses, ...reports };
 export type Methods = typeof methods;
 export type MethodName = keyof Methods;
 export type ParamsOf<K extends MethodName> = Methods[K] extends Method<infer P, infer _R> ? P : never;
 export type ResultOf<K extends MethodName> = Methods[K] extends Method<infer _P, infer R> ? R : never;
 
 /** Raise this when an older app version could no longer work with this one over the shop network. */
-export const PROTOCOL = 1;
+export const PROTOCOL = 2; // 2: business types and shop products
 export interface Request { token: string | null; method: string; params: unknown; requestId: string; protocol: number }
 export type Reply = { ok: true; result: unknown; revision: number } | { ok: false; code: string; message: string; revision: number };
 
+/** Results with sentences written by the app. */
+const SPOKEN = new Set(['analysis.sales', 'analysis.menu', 'analysis.waste', 'chat.ask', 'purchases.suggest', 'reports.day']);
 const SESSION_MS = 16 * 3_600_000;
 const setupInput = obj({
   restaurantName: str(80, 1), gstScheme: oneOf('regular', 'composition', 'unregistered'), gstin: str(15), ownerName: str(60, 1), pin: pinInput, tables: list(str(20, 1), 100),
+  businessType: opt(oneOf(...(Object.keys(BUSINESS_TYPES) as BusinessType[]))),
 });
 
 /** The one place that reads and changes restaurant data. The main PC runs it; other PCs call it over the network. */
@@ -45,6 +50,20 @@ export class Service {
   }
   context(user: User, now = this.clock()): Ctx {
     return { db: this.db, user, now, settings: this.settings, day: isoDay(new Date(now.getTime() - this.settings.dayStartHour * 3_600_000)) };
+  }
+  /** In a shop the texts speak of products, not dishes. Names such as "Dish Wash Bar" stay as they are. */
+  speak(text: string): string {
+    if (!isShopOnly(this.settings.modules)) return text;
+    const names = this.db.all<{ name: string }>("SELECT name FROM ingredients WHERE name LIKE '%dish%' OR name LIKE '%kitchen%' OR name LIKE '%menu%' OR name LIKE '%guest%' OR name LIKE '%restaurant%' OR name LIKE '%ingredient%' OR name LIKE '%recipe%' OR name LIKE '%portion%'")
+      .map((n) => n.name).filter((n) => text.includes(n)).sort((a, b) => b.length - a.length);
+    if (!names.length) return shopWords(text);
+    const split = new RegExp(`(${names.map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`);
+    return text.split(split).map((part) => (names.includes(part) ? part : shopWords(part))).join('');
+  }
+  #spoken(value: unknown, key = ''): unknown {
+    if (typeof value === 'string') return ['title', 'detail', 'text', 'advice', 'reason', 'head'].includes(key) ? this.speak(value) : value;
+    if (Array.isArray(value)) return value.map((v) => this.#spoken(v, key));
+    return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, this.#spoken(v, k)])) : value;
   }
   get needsSetup(): boolean { return !this.db.get('SELECT 1 FROM staff'); }
 
@@ -79,9 +98,9 @@ export class Service {
       if (r.protocol !== PROTOCOL) throw new AppError('CONFLICT', 'This PC and the main PC have different app versions. Update both.');
       const m = Object.hasOwn(methods, r.method) ? methods[r.method as MethodName] as unknown as Method<unknown, unknown> : null;
       isWrite = m?.write ?? r.method === 'setup.create';
-      reply = { ok: true, result: m ? this.#run(r, m) : this.#open(r), revision: this.db.revision };
+      reply = { ok: true, result: m ? SPOKEN.has(r.method) && isShopOnly(this.settings.modules) ? this.#spoken(this.#run(r, m)) : this.#run(r, m) : this.#open(r), revision: this.db.revision };
     } catch (e) {
-      if (e instanceof AppError) reply = { ok: false, code: e.code, message: e.message, revision: this.db.revision };
+      if (e instanceof AppError) reply = { ok: false, code: e.code, message: this.speak(e.message), revision: this.db.revision };
       else {
         this.log('request.failed', { method: r.method, error: String(e instanceof Error ? e.stack : e) });
         reply = { ok: false, code: 'ERROR', message: 'Something went wrong, and nothing was changed. Try again. If it keeps happening, restart the app.', revision: this.db.revision };
@@ -123,13 +142,16 @@ export class Service {
     return { token: this.startSession(s.id), user: { id: s.id, name: s.name, role: s.role as Role } };
   }
   #setup(p: ReturnType<typeof setupInput>): { token: string; user: User } {
-    if (!this.needsSetup) throw new AppError('CONFLICT', 'This restaurant is already set up.');
+    if (!this.needsSetup) throw new AppError('CONFLICT', 'This business is already set up.');
     p.gstin = p.gstin.toUpperCase();
     checkGst(p);
     if (new Set(p.tables.map((t) => t.toLowerCase())).size !== p.tables.length) throw new AppError('INPUT', 'Two tables have the same name.');
+    const type = p.businessType ?? 'restaurant';
+    const modules = [...BUSINESS_TYPES[type].modules];
     const userId = this.db.tx(() => {
-      saveSettings(this.db, { restaurantName: p.restaurantName, gstScheme: p.gstScheme, gstin: p.gstScheme === 'unregistered' ? '' : p.gstin });
-      p.tables.forEach((t, i) => this.db.run('INSERT INTO tables (name, sort) VALUES (?, ?)', t, i));
+      // Printed shop prices (MRP) include GST, menu prices usually do not.
+      saveSettings(this.db, { businessType: type, modules, pricesIncludeTax: !modules.includes('restaurant'), ...(!modules.includes('restaurant') && { foodCostTarget: 80 }), restaurantName: p.restaurantName, gstScheme: p.gstScheme, gstin: p.gstScheme === 'unregistered' ? '' : p.gstin });
+      if (modules.includes('restaurant')) p.tables.forEach((t, i) => this.db.run('INSERT INTO tables (name, sort) VALUES (?, ?)', t, i));
       return this.db.run("INSERT INTO staff (name, job, role, pin_hash, created_at) VALUES (?, 'Owner', 'owner', ?, ?)", p.ownerName, hashPin(p.pin), this.clock().getTime());
     });
     return { token: this.startSession(userId), user: { id: userId, name: p.ownerName, role: 'owner' } };

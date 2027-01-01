@@ -1,4 +1,5 @@
 import type { BranchSummary } from '../core/branches';
+import type { BusinessType } from './business';
 import type { User } from '../core/method';
 import type { MethodName, ParamsOf, ResultOf } from '../core/service';
 
@@ -30,7 +31,7 @@ export interface DeviceSettings {
   printBill: boolean; printKitchen: boolean; backupFolder: string;
 }
 export interface DeviceInfo extends DeviceSettings {
-  mode: Mode; hasData: boolean; appName: string; share: boolean; address: string;
+  mode: Mode; hasData: boolean; demoKind: 'restaurant' | 'shop'; appName: string; share: boolean; address: string;
   user: User | null; printers: { name: string; label: string }[];
   branchFolder: string; branchProblem: string | null;
   lastBackup: string | null; backupProblem: string | null; shareProblem: string | null;
@@ -38,7 +39,7 @@ export interface DeviceInfo extends DeviceSettings {
 export interface Failure { ok: false; code: string; message: string }
 export type Result<T> = { ok: true; result: T; revision: number } | Failure;
 export type Done<T = null> = Promise<{ ok: true; result: T } | Failure>;
-export interface Setup { restaurantName: string; gstScheme: 'regular' | 'composition' | 'unregistered'; gstin: string; ownerName: string; pin: string; tables: string[] }
+export interface Setup { restaurantName: string; gstScheme: 'regular' | 'composition' | 'unregistered'; gstin: string; ownerName: string; pin: string; tables: string[]; businessType: BusinessType }
 
 export interface AppApi {
   call<K extends MethodName>(method: K, params: ParamsOf<K>): Promise<Result<ResultOf<K>>>;
@@ -52,7 +53,7 @@ export interface AppApi {
   startMain(): Done;
   setUp(setup: Setup): Promise<Result<{ user: User }>>;
   connect(address: string, code: string): Done;
-  startDemo(): Done;
+  startDemo(kind: 'restaurant' | 'shop'): Done;
   /** Uses the main PC that was connected before. */
   startCounter(): Done;
   saveDevice(settings: DeviceSettings): Done;

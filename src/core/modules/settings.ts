@@ -1,4 +1,5 @@
 import { bool, id, int, list, none, num, obj, oneOf, opt, str, AppError } from '../validate';
+import { BUSINESS_TYPES, type BusinessType, type Module, MODULES } from '../../shared/business';
 import type { Db } from '../db';
 import { audit, read, write } from '../method';
 
@@ -8,7 +9,8 @@ const shape = {
   billPrefix: str(3), receiptFooter: str(200), dayStartHour: int(0, 12), reportHour: int(0, 23),
   /** Hundredths of a percent, including the GST charged on the commission. */
   swiggyCommission: int(0, 10_000), zomatoCommission: int(0, 10_000),
-  cashierMaxDiscount: int(0, 10_000), foodCostTarget: num(5, 90), purchaseDays: int(1, 30),
+  cashierMaxDiscount: int(0, 10_000), foodCostTarget: num(5, 95), purchaseDays: int(1, 30),
+  businessType: oneOf(...(Object.keys(BUSINESS_TYPES) as BusinessType[])), modules: list(oneOf(...(Object.keys(MODULES) as Module[])), 20, 1),
 };
 export type Settings = { [K in keyof typeof shape]: ReturnType<(typeof shape)[K]> };
 
@@ -16,6 +18,8 @@ export const DEFAULTS: Settings = {
   restaurantName: 'My restaurant', branchName: '', address: '', phone: '', gstin: '', fssai: '', gstScheme: 'unregistered', pricesIncludeTax: false,
   roundToRupee: true, billPrefix: '', receiptFooter: 'Thank you. Please visit again.', dayStartHour: 4, reportHour: 23,
   swiggyCommission: 2500, zomatoCommission: 2500, cashierMaxDiscount: 1000, foodCostTarget: 35, purchaseDays: 3,
+  // Everyone who installed the app before business types existed has a restaurant.
+  businessType: 'restaurant', modules: [...BUSINESS_TYPES.restaurant.modules],
 };
 
 export function loadSettings(db: Db): Settings {
@@ -40,8 +44,12 @@ export const settings = {
     p.billPrefix = p.billPrefix.toUpperCase();
     checkGst(p);
     if (!/^[A-Z0-9]*$/.test(p.billPrefix) || p.billPrefix === 'ON') throw new AppError('INPUT', 'Use only letters and numbers in the bill prefix, and not "ON".');
+    p.modules = [...new Set(p.modules)];
+    if (!p.modules.includes('restaurant') && !p.modules.includes('shop')) throw new AppError('INPUT', 'Keep restaurant billing or shop billing switched on.');
+    if (!p.modules.includes('restaurant') && c.db.get("SELECT 1 FROM orders WHERE status IN ('open','billed') AND workflow = 'restaurant'")) throw new AppError('CONFLICT', 'Finish the open restaurant orders first.');
+    if (!p.modules.includes('shop') && c.db.get("SELECT 1 FROM orders WHERE status IN ('open','billed') AND workflow = 'shop'")) throw new AppError('CONFLICT', 'Finish the held shop bills first.');
     saveSettings(c.db, p);
-    audit(c, 'settings', 'Restaurant settings changed');
+    audit(c, 'settings', 'Settings changed');
   }),
   'tables.list': read('cashier', none, (c) => c.db.all<{ id: number; name: string }>('SELECT id, name FROM tables WHERE active = 1 ORDER BY sort, id')),
   'tables.save': write('owner', obj({ tables: list(obj({ id: opt(id), name: str(20, 1) }), 200) }), (c, p) => {

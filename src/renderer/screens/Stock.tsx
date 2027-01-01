@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { bigUnit, dayLabel, money, qty, rupees, time, WASTE_REASONS } from '../../shared/format';
 import type { ResultOf } from '../../shared/types';
 import { attempt, call, number, paise, useManager, useQuery } from '../api';
+import { inShop, t } from '../words';
 import { Button, Check, Dialog, Field, Figure, FormDialog, Loading, Page, Select, Table, Tag } from '../ui';
 
 type Row = ResultOf<'stock.list'>[number];
@@ -18,11 +19,11 @@ export function Stock() {
   if (!data) return <Page title="Stock"><Loading error={error} /></Page>;
   const rows = data.filter((r) => (!low || r.state !== 'ok') && r.name.toLowerCase().includes(search.toLowerCase().trim()));
   return (
-    <Page title="Stock" actions={<><Button onClick={() => setHistory('all')}>History</Button><Button onClick={() => setWaste(true)} disabled={!data.length}>Record wastage</Button><Button kind="main" onClick={() => setEdit('new')}>Add ingredient</Button></>}>
+    <Page title="Stock" actions={<><Button onClick={() => setHistory('all')}>History</Button><Button onClick={() => setWaste(true)} disabled={!data.length}>Record wastage</Button>{!inShop() && <Button kind="main" onClick={() => setEdit('new')}>Add ingredient</Button>}</>}>
       <div className="figures"><Figure label="Stock value" value={rupees(data.reduce((s, r) => s + r.value, 0))} /><Figure label="Low or finished" value={String(data.filter((r) => r.state !== 'ok').length)} bad={data.some((r) => r.state === 'out')} /><Figure label="Ingredients" value={String(data.length)} /></div>
-      <div className="filters"><input type="search" aria-label="Search ingredients" placeholder="Search ingredients" value={search} onChange={(e) => setSearch(e.target.value)} /><Check label="Only low or finished" checked={low} onChange={(e) => setLow(e.target.checked)} /></div>
-      {data.some((r) => r.stock < 0) && <p className="muted">Below zero means more was sold than was entered as bought. Count those ingredients, or record the missing purchase.</p>}
-      <Table rows={rows} id={(r) => r.id} onRow={setEdit} empty={data.length ? 'Nothing matches.' : 'Add ingredients here. Link them to dishes under Menu, and stock goes down with every bill.'} columns={[
+      <div className="filters"><input type="search" aria-label={t('Search ingredients')} placeholder={t('Search ingredients')} value={search} onChange={(e) => setSearch(e.target.value)} /><Check label="Only low or finished" checked={low} onChange={(e) => setLow(e.target.checked)} /></div>
+      {data.some((r) => r.stock < 0) && <p className="muted">Below zero means more was sold than was entered as bought. Count those, or record the missing purchase.</p>}
+      <Table rows={rows} id={(r) => r.id} onRow={setEdit} empty={data.length ? 'Nothing matches.' : inShop() ? 'Add products under Products. Stock goes down with every bill.' : 'Add ingredients here. Link them to dishes under Menu, and stock goes down with every bill.'} columns={[
         { head: 'Ingredient', cell: (r) => r.name, sort: (r) => r.name },
         { head: 'In stock', right: true, cell: (r) => qty(r.stock, r.unit), sort: (r) => r.stock },
         { head: '', cell: (r) => (r.state === 'ok' ? '' : <Tag tone={r.state === 'out' ? 'bad' : 'warn'}>{r.stock < 0 ? 'Count it' : r.state === 'out' ? 'Finished' : 'Low'}</Tag>) },
@@ -44,7 +45,7 @@ function IngredientForm({ row, onClose }: { row: Row | null; onClose: () => void
   const on = (k: 'name' | 'min' | 'shelf' | 'stock' | 'price') => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const u = bigUnit(f.unit);
   return (
-    <FormDialog title={row?.name ?? 'Add ingredient'} save="Save" onClose={onClose} onSave={() => attempt(() => call('stock.save', {
+    <FormDialog title={row?.name ?? t('Add ingredient')} save="Save" onClose={onClose} onSave={() => attempt(() => call('stock.save', {
       id: row?.id ?? null, name: f.name, unit: f.unit, minStock: number(f.min) * u.factor, shelfDays: f.shelf ? number(f.shelf) : null, active: f.active, openingQty: number(f.stock) * u.factor, unitCost: paise(f.price) / u.factor,
     }))}>
       <Field label="Name" value={f.name} onChange={on('name')} required autoFocus />
@@ -80,10 +81,10 @@ export function WasteForm({ onClose }: { onClose: () => void }) {
   return (
     <FormDialog title="Record wastage" save="Save" onClose={onClose} onSave={() => attempt(() => call('stock.waste', { ingredientId: g ? id : null, itemId: g ? null : id, qty: number(n) * u.factor, reason }), 'Wastage saved')}>
       <Select label="What was wasted" value={what} onChange={(e) => setWhat(e.target.value)} required wide><option value="" disabled>Choose…</option>
-        <optgroup label="Ingredients">{ingredients.data?.map((x) => <option key={x.id} value={`g${x.id}`}>{x.name}</option>)}</optgroup>
-        <optgroup label="Dishes">{menu.data?.items.filter((i) => i.active && (i.cost !== null || !manager)).map((x) => <option key={x.id} value={`d${x.id}`}>{x.name}</option>)}</optgroup></Select>
+        <optgroup label={t('Ingredients')}>{ingredients.data?.map((x) => <option key={x.id} value={`g${x.id}`}>{x.name}</option>)}</optgroup>
+        {!inShop() && <optgroup label="Dishes">{menu.data?.items.filter((i) => i.active && (i.cost !== null || !manager)).map((x) => <option key={x.id} value={`d${x.id}`}>{x.name}</option>)}</optgroup>}</Select>
       <Field label={`How much (${u.label})`} inputMode="decimal" value={n} onChange={(e) => setN(e.target.value)} required />
-      <Select label="Why" value={reason} onChange={(e) => setReason(e.target.value as typeof reason)}>{WASTE_REASONS.map((r) => <option key={r}>{r}</option>)}</Select>
+      <Select label="Why" value={reason} onChange={(e) => setReason(e.target.value as typeof reason)}>{WASTE_REASONS.map((r) => <option key={r} value={r}>{t(r)}</option>)}</Select>
     </FormDialog>
   );
 }

@@ -72,6 +72,8 @@ interface Outlook {
   usage: Map<number, number[]>;
 }
 const cache = new WeakMap<Db, { key: string; value: Outlook }>();
+/** Forecasts per item use only finished days, so a new bill today does not make them out of date. */
+const itemCache = new WeakMap<Db, { key: string; value: Map<number, Forecast> }>();
 export const HORIZON = 45;
 
 /** Forecast for today and the following days, built only from complete past days. */
@@ -98,14 +100,22 @@ export function outlook(c: Ctx): Outlook {
   const sales = blank();
   const orders = blank();
   for (const t of totals) { sales[at(t.day)] = t.sales; orders[at(t.day)] = t.orders; }
+  const past = JSON.stringify([c.day, start, c.db.get(`SELECT COUNT(*) AS n, SUM(o.total) AS t, SUM(o.id) AS i FROM orders o WHERE ${DONE}`, from, c.day), c.db.get('SELECT COUNT(*) AS n, SUM(id) AS i FROM items WHERE active = 1')]);
+  let known = itemCache.get(c.db);
+  if (known?.key !== past) { known = { key: past, value: new Map() }; itemCache.set(c.db, known); }
+  const forecasts = known.value;
   const perItem = new Map<number, Series>();
-  for (const r of c.db.all<{ item_id: number; day: string; qty: number }>(`SELECT l.item_id, o.day, SUM(l.qty) AS qty FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE ${DONE} GROUP BY l.item_id, o.day`, from, c.day)) {
+  if (!forecasts.size) for (const r of c.db.all<{ item_id: number; day: string; qty: number }>(`SELECT l.item_id, o.day, SUM(l.qty * COALESCE(l.weight / 1000.0, 1)) AS qty FROM order_lines l JOIN orders o ON o.id = l.order_id WHERE ${DONE} GROUP BY l.item_id, o.day`, from, c.day)) {
     let s = perItem.get(r.item_id);
     if (!s) { s = blank(); perItem.set(r.item_id, s); }
     s[at(r.day)] = r.qty;
   }
   const items = c.db.all<{ id: number; name: string }>('SELECT id, name FROM items WHERE active = 1 ORDER BY name')
-    .map((i) => ({ ...i, forecast: forecastSeries(perItem.get(i.id) ?? [], HORIZON) }));
+    .map((i) => {
+      let forecast = forecasts.get(i.id);
+      if (!forecast) { forecast = forecastSeries(perItem.get(i.id) ?? [], HORIZON); forecasts.set(i.id, forecast); }
+      return { ...i, forecast };
+    });
   const usage = new Map<number, number[]>();
   const byItem = new Map(items.map((i) => [i.id, i.forecast.values]));
   for (const r of c.db.all<{ item_id: number; ingredient_id: number; qty: number }>('SELECT item_id, ingredient_id, qty FROM recipes')) {
