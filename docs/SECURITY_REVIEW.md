@@ -11,6 +11,7 @@ A review of the code by its author, not an independent test. Have one done befor
 | PIN | Saved as a salted scrypt hash. Five wrong tries lock that person for a minute |
 | Database | Values are never put into SQL text. The question box cannot run SQL |
 | Cashiers | See no costs, purchase prices or profit. Large discounts and cancelled bills need a manager |
+| Returns and refunds | Need a manager. A repeated request gives the money back once |
 | Counters | TLS with a shared key. The key is in the connection code |
 | Updates | Signed list (Ed25519), file size and SHA-256 checked, return to the old version on failure |
 | Program | Electron fuses closed, app package checked for changes |

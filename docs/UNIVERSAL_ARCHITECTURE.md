@@ -17,6 +17,14 @@ flowchart TD
   O --> A
 ```
 
+## Three layers
+
+| Layer | Where | Today |
+| --- | --- | --- |
+| 1. Business core | `src/core/modules` | Staff, products, stock, purchases, sales, payments, returns, cash, reports, history |
+| 2. Industries | Modules in `src/shared/business.ts` | Restaurant and shop |
+| 3. Analysis | `src/core/analytics` | Statistics and fixed questions. It reads the core and never writes |
+
 ## Rules
 
 1. All rules are in `src/core`. Screens only show things. A part that is off is refused in the core too, not just hidden.
@@ -45,7 +53,7 @@ SQLite cannot change a `CHECK` list without building the table again, and that p
 | Needed | Plan |
 | --- | --- |
 | Accountant and stock manager roles | Permission table. The old role stays as the base |
-| Returns and money given back | New `returns` and `refunds` tables. The first bill is never changed |
+| Returns and money given back | **Built:** `returns` and `refunds`. The first bill is never changed |
 | Customer credit | `customers` and a ledger where rows are only added |
 | Batches, serial numbers, IMEI | Own tables linked to the stock record |
 | Sizes and colours | One product per variant, joined by a group |

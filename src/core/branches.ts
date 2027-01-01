@@ -31,6 +31,7 @@ export function branchSummary(c: Ctx, id: string): BranchSummary {
   };
   for (const r of c.db.all<{ day: string; orders: number; sales: number; food: number; commission: number }>(`SELECT day, COUNT(*) AS orders, SUM(taxable) AS sales, SUM(food_cost) AS food, SUM(commission) AS commission
     FROM orders WHERE status IN ('billed','paid') AND day BETWEEN ? AND ? GROUP BY day`, from, c.day)) Object.assign(at(r.day), { orders: r.orders, sales: r.sales, foodCost: r.food, commission: r.commission });
+  for (const r of c.db.all<{ day: string; sales: number; cost: number }>('SELECT day, SUM(taxable) AS sales, SUM(cost) AS cost FROM returns WHERE day BETWEEN ? AND ? GROUP BY day', from, c.day)) { const x = at(r.day); x.sales -= r.sales; x.foodCost -= r.cost; }
   for (const r of c.db.all<{ day: string; kind: string; value: number }>("SELECT day, kind, SUM(value) AS value FROM stock_moves WHERE kind IN ('waste','count') AND day BETWEEN ? AND ? GROUP BY day, kind", from, c.day)) {
     at(r.day)[r.kind === 'waste' ? 'waste' : 'stockDifference'] = Math.round(-r.value) || 0;
   }

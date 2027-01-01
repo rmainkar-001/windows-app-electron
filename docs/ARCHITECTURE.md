@@ -48,11 +48,11 @@ flowchart TD
 
 ### The supervisor
 
-Before an update, the working version is copied to `%LOCALAPPDATA%\MyWindowsApp-updates\recovery`, and that copy carries out the update. It is outside the install folder and is the old, proven version, so it still works when the new version cannot start at all. It is the same signed program, not a separate one.
+Before an update, the working version is copied to `%LOCALAPPDATA%\RozBill-updates\recovery`, and that copy carries out the update. It is outside the install folder and is the old, proven version, so it still works when the new version cannot start at all. It is the same signed program, not a separate one.
 
 The new version is kept only if its window loads, the restaurant data opens, and it reports back within three minutes, then does not crash for ten more seconds. If the person had closed the app, this check runs without showing a window.
 
-During an update there is one standard sign-in entry for the current user (`MyWindowsApp update recovery`). If the PC loses power, the supervisor resumes at the next sign-in. The entry is removed when the update ends.
+During an update there is one standard sign-in entry for the current user (`RozBill update recovery`). If the PC loses power, the supervisor resumes at the next sign-in. The entry is removed when the update ends.
 
 ### Manifest
 
@@ -69,7 +69,7 @@ One JSON file per channel, at a fixed address. It has the fields from the origin
 | A version failed on this PC | Not retried automatically. **Check for updates** tries again |
 | Power cut during installation | Old version restored at next sign-in |
 
-Logs are in `%LOCALAPPDATA%\MyWindowsApp-updates\update.log`, one JSON object per line.
+Logs are in `%LOCALAPPDATA%\RozBill-updates\update.log`, one JSON object per line.
 
 ### Known limits
 

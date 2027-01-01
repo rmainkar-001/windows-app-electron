@@ -35,7 +35,7 @@ export function Welcome({ connect, onDone }: { connect: boolean; onDone: () => v
     );
   }
   return (
-    <Centre title="What do you want to open?" text="Each choice keeps its own data. You can change whenever you open the app.">
+    <Centre brand title="What do you want to open?" text="Each choice keeps its own data. You can change whenever you open the app.">
       <div className="choices">
         <button type="button" disabled={busy} onClick={() => void go(() => ask(window.api.startMain()))}><strong>{device.hasData ? 'Open my business' : 'Start my business'}</strong><span>{device.hasData ? 'Your real bills, stock and staff. Sign in with your PIN.' : 'Restaurant, shop, showroom and more. This PC keeps your bills, stock and staff data.'}</span></button>
         <button type="button" disabled={busy} onClick={() => setStep('sample')}><strong>Look around with sample data</strong><span>A restaurant or a shop with many days of sales. Your own data is not touched.{device.share ? ' Other counters lose their connection until you open your business again.' : ''}</span></button>
@@ -44,8 +44,8 @@ export function Welcome({ connect, onDone }: { connect: boolean; onDone: () => v
     </Centre>
   );
 }
-const Centre = ({ title, text, children }: { title: string; text?: string; children: React.ReactNode }) =>
-  <main className="centre"><div className="card"><h1>{title}</h1>{text && <p className="muted">{text}</p>}{children}</div></main>;
+const Centre = ({ title, text, brand, children }: { title: string; text?: string; brand?: boolean; children: React.ReactNode }) =>
+  <main className="centre"><div className="card">{brand && <div className="brand"><strong>RozBill</strong><span lang="mr">रोजचं बिल, रोजचा हिशोब</span></div>}<h1>{title}</h1>{text && <p className="muted">{text}</p>}{children}</div></main>;
 
 /** Setup for a new restaurant, and sign-in for everyone afterwards. */
 export function SignIn({ onBack }: { onBack: (connect: boolean) => void }) {

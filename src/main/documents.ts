@@ -1,5 +1,6 @@
 import type { DailyReport } from '../core/modules/reports';
 import type { OrderView } from '../core/modules/orders';
+import type { ReturnView } from '../core/modules/returns';
 import type { Settings } from '../core/modules/settings';
 import type { ResultOf } from '../core/service';
 import { CHANNELS, count, isPlatform, longDay, METHODS, percent, qty, rupees, time } from '../shared/format';
@@ -37,11 +38,29 @@ export function billHtml(o: OrderView, s: Settings, paper: 80 | 58): string {
     ${o.rates.length && (s.pricesIncludeTax || o.discount) ? row('Taxable value', amount(o.taxable)) : ''}
     ${o.rates.filter((r) => r.gstBp).map((r) => row(`CGST ${half(r.gstBp)}`, amount(r.cgst)) + row(`SGST ${half(r.gstBp)}`, amount(r.sgst))).join('')}
     ${o.round_off ? row('Round off', amount(o.round_off)) : ''}${row('Total', `₹${amount(o.total)}`, 'big')}</table>
-    ${o.payments.length && !platform ? `<table>${o.payments.map((p) => row(`Paid by ${METHODS[p.method]}`, amount(p.amount))).join('')}</table>` : ''}
+    ${o.payments.length && !platform ? `<table>${o.payments.map((p) => row(`Paid by ${METHODS[p.method]}`, amount(p.amount))).join('')}${o.returns.map((r) => row(`Returned, ${e(r.no)}`, `-${amount(r.total)}`)).join('')}</table>` : ''}
     ${platform ? `<p class="s">GST on this order is paid by ${CHANNELS[o.channel]} under section 9(5) of the CGST Act. This is not a tax invoice.</p>` : ''}
     ${registered && o.workflow === 'restaurant' ? '<p class="s">SAC 996331</p>' : ''}
     ${o.tax_mode === 'composition' ? '<p class="s">Composition taxable person, not eligible to collect tax on supplies.</p>' : ''}
     ${s.receiptFooter ? `<hr><p class="c">${e(s.receiptFooter)}</p>` : ''}`);
+}
+
+export function returnHtml(r: ReturnView, s: Settings, paper: 80 | 58): string {
+  const row = (a: string, b: string, cls = '') => `<tr class="${cls}"><td>${a}</td><td class="r">${b}</td></tr>`;
+  const date = (day: string) => e(day.split('-').reverse().join('/'));
+  return page(slipCss(paper), `
+    <div class="c"><h1>${e(s.restaurantName)}</h1>${s.address ? `<p>${e(s.address)}</p>` : ''}${s.phone ? `<p>Phone ${e(s.phone)}</p>` : ''}
+    ${s.gstin && s.gstScheme !== 'unregistered' ? `<p>GSTIN ${e(s.gstin)}</p>` : ''}</div>
+    <hr><p class="c b">${r.tax_mode === 'regular' ? 'Credit note' : 'Return slip'}</p>
+    <table>${row(`No. ${e(r.no)}`, date(r.day))}${row(`For bill ${e(r.bill_no)}`, date(r.bill_day))}</table>
+    ${[r.customer_name, r.customer_phone, r.customer_gstin && `GSTIN ${r.customer_gstin}`].filter(Boolean).map((x) => `<p>${e(x as string)}</p>`).join('')}
+    <p>Reason: ${e(r.reason)}</p>
+    <hr><table><tr><th>Returned</th><th class="r">Qty</th><th class="r">Amount</th></tr>
+    ${r.lines.map((l) => `<tr><td>${e(l.name)}${l.hsn && r.tax_mode === 'regular' ? `<div class="s">HSN ${e(l.hsn)}</div>` : ''}</td><td class="r">${l.weight === null ? l.qty : `${l.qty > 1 ? `${l.qty} × ` : ''}${(l.weight / 1000).toLocaleString('en-IN', { maximumFractionDigits: 3 })} ${l.unit === 'ml' ? 'l' : 'kg'}`}</td><td class="r">${amount(l.amount)}</td></tr>`).join('')}</table>
+    <hr><table>${r.rates.length ? row('Taxable value', amount(r.taxable)) : ''}${r.rates.map((x) => row(`CGST ${x.gstBp / 200}%`, amount(x.cgst)) + row(`SGST ${x.gstBp / 200}%`, amount(x.sgst))).join('')}
+    ${r.round_off ? row('Round off', amount(r.round_off)) : ''}${row('Given back', `₹${amount(r.total)}`, 'big')}</table>
+    <table>${r.refunds.map((p) => row(`By ${METHODS[p.method]}`, amount(p.amount))).join('')}</table>
+    <hr><p class="s">Customer signature</p><p>&nbsp;</p>`);
 }
 
 export function kitchenHtml(t: ResultOf<'orders.sendToKitchen'>, paper: 80 | 58): string {
@@ -61,7 +80,7 @@ export function dailyHtml(r: DailyReport, label: (text: string) => string = (x) 
     <h1>${e(r.restaurant)}</h1><p>Daily report, ${e(longDay(r.day))}</p>
     <div class="cols">
     ${block('Money', table(['', ''], [['Sales without GST', rupees(s.netSales)], [label('Ingredients') === 'Ingredients' ? 'Ingredients' : 'Cost of goods', rupees(-s.foodCost)], ['Wastage', rupees(-s.waste)], ['Stock count difference', rupees(-s.stockDifference)], ['Platform commission (estimate)', rupees(-s.commission)], ['Expenses', rupees(-s.expenses)], ['Profit', rupees(s.profit)]]))}
-    ${block('Orders', table(['', ''], [['Orders', count(s.orders)], ['Average bill', rupees(s.averageBill)], ['GST collected', rupees(s.gst)], ['Discounts', rupees(s.discount)], ['Unpaid bills', `${s.unpaid.count}, ${rupees(s.unpaid.total)}`], ['Cancelled bills', `${s.cancelled.count}, ${rupees(s.cancelled.total)}`], ['Stock value', rupees(r.stockValue)]]))}
+    ${block('Orders', table(['', ''], [['Orders', count(s.orders)], ['Average bill', rupees(s.averageBill)], ['GST collected', rupees(s.gst)], ['Discounts', rupees(s.discount)], ['Unpaid bills', `${s.unpaid.count}, ${rupees(s.unpaid.total)}`], ['Cancelled bills', `${s.cancelled.count}, ${rupees(s.cancelled.total)}`], ...(s.returns?.count ? [['Returns', `${s.returns.count}, ${rupees(s.returns.total)}`]] : []), ['Stock value', rupees(r.stockValue)]]))}
     ${block('Where orders came from', table(['', 'Orders', 'Sales'], s.byChannel.map((x) => [label('dish') !== 'dish' && x.channel === 'takeaway' ? 'Counter sale' : CHANNELS[x.channel], count(x.orders), rupees(x.sales)])))}
     ${block('Money received, with GST', table(['', 'Amount'], s.byMethod.map((x) => [METHODS[x.method], rupees(x.amount)])))}
     ${block('Best-selling dishes', table(['Dish', 'Sold', 'Sales', 'Food cost'], [...s.byItem].sort((a, b) => b.qty - a.qty).slice(0, 10).map((x) => [x.name, count(x.qty), rupees(x.sales), x.sales && x.cost ? percent(x.cost / x.sales) : ''])))}

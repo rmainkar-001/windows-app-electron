@@ -61,6 +61,7 @@ export interface AppApi {
   sharingDetails(): Done<{ addresses: string[]; code: string }>;
 
   printBill(orderId: number): Done;
+  printReturn(returnId: number): Done;
   printKitchen(ticket: ResultOf<'orders.sendToKitchen'>): Done;
   saveReport(day: string): Done<string | null>;
   saveFile(name: string, text: string): Done<string | null>;

@@ -11,8 +11,8 @@ const root = resolve(import.meta.dirname, '../..');
 const work = join(root, '.e2e');
 const win = process.platform === 'win32';
 // The development channel keeps the test away from a real installation of the stable app.
-const appName = 'MyWindowsApp Dev';
-const packageName = 'dev-my-windows-app';
+const appName = 'RozBill Dev';
+const packageName = 'dev-rozbill';
 const local = win ? process.env.LOCALAPPDATA : join(work, 'appdata');
 const installDir = win ? join(local, 'Programs', packageName) : join(work, 'installed');
 const exe = join(installDir, win ? `${appName}.exe` : packageName);
@@ -79,7 +79,7 @@ mkdirSync(join(work, 'www'), { recursive: true });
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const signingKey = privateKey.export({ type: 'pkcs8', format: 'pem' });
 writeFileSync(join(work, 'config.json'), JSON.stringify({
-  appName: 'MyWindowsApp', manifestUrl: `http://127.0.0.1:${PORT}/manifest.json`, publisherName: '', allowInsecureLoopback: true,
+  appName: 'RozBill', manifestUrl: `http://127.0.0.1:${PORT}/manifest.json`, publisherName: '', allowInsecureLoopback: true,
   publicKeys: { test: publicKey.export({ type: 'spki', format: 'der' }).toString('base64') },
 }));
 run(process.execPath, ['scripts/clean.mjs']);

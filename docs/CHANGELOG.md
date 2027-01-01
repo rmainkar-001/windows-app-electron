@@ -1,8 +1,22 @@
 # Changelog
 
+## Not released yet: returns and cash drawers
+
+**New**
+- Return items from a paid bill, with a credit note, exact refund and damaged goods.
+- Cash drawer for each person: opening cash, cash in and out, count and difference.
+- Returns in the daily report, GST report, profit and branch totals.
+
+**Changed**
+- A cancelled bill keeps its payment and gets a refund entry. If it is cancelled on a later day, the money shows as received on the first day and as given back on the later one.
+- The letters CN cannot be used as a bill prefix.
+- The second counter and the main PC must both have this version.
+- New database layout (migration 3). It only adds, and a copy is made first.
+
 ## Not released yet: step 1 of the universal app
 
 **New**
+- New name: RozBill, with the app ID `com.rozbill.pos`. It installs as a new app. To move data, make a backup in the old app and restore it in the new one.
 - 18 business types. Parts of the app can be switched on and off.
 - Shop billing for barcode scanners, with loose goods by weight, held bills and keys.
 - Products with barcodes, MRP, HSN, SKU and brand. Import from Excel (CSV).

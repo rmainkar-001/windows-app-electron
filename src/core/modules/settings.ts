@@ -44,6 +44,7 @@ export const settings = {
     p.billPrefix = p.billPrefix.toUpperCase();
     checkGst(p);
     if (!/^[A-Z0-9]*$/.test(p.billPrefix) || p.billPrefix === 'ON') throw new AppError('INPUT', 'Use only letters and numbers in the bill prefix, and not "ON".');
+    if (p.billPrefix.startsWith('CN')) throw new AppError('INPUT', 'CN is kept for returns (credit notes). Choose other letters for your bills.');
     p.modules = [...new Set(p.modules)];
     if (!p.modules.includes('restaurant') && !p.modules.includes('shop')) throw new AppError('INPUT', 'Keep restaurant billing or shop billing switched on.');
     if (!p.modules.includes('restaurant') && c.db.get("SELECT 1 FROM orders WHERE status IN ('open','billed') AND workflow = 'restaurant'")) throw new AppError('CONFLICT', 'Finish the open restaurant orders first.');

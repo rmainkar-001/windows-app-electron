@@ -23,8 +23,20 @@
 
 Scanners must work like a keyboard and send Enter after the code. That is how most USB scanners arrive. **No real scanner has been tested yet**, only very fast key presses.
 
+## Returns
+
+1. Open **Bills** and the bill, then **Return items**. This needs a manager.
+2. Choose how many pieces came back, and mark damaged ones.
+3. Enter the reason and how the money goes back. The button shows the exact amount, after discount.
+4. The app makes a credit note with its own number (CN...). The bill itself does not change.
+
+- All returns of a bill together give back exactly the bill total.
+- For an exchange, finish the return, then make a new bill.
+- Unpaid bills are cancelled, not returned. Swiggy and Zomato refunds are made in their own apps.
+- Returns count on the day they happen, in sales, profit, GST report and branch totals.
+
 ## Not built yet
 
-Returns and exchange, discount on one product, coupons, labels from weighing scales, loyalty points, opening and closing the cash drawer.
+Discount on one item, coupons, labels from weighing scales, loyalty points, exchange in one step, returning part of one weighing.
 
 Restaurant billing is unchanged and described in [RESTAURANT.md](RESTAURANT.md).

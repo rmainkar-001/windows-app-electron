@@ -58,7 +58,7 @@ The app supports regular registration, composition scheme and no registration. A
 
 ## Your data
 
-- On the main PC in `%APPDATA%\MyWindowsApp` (the staging app uses its own folder). Uninstalling the app does not delete it.
+- On the main PC in `%APPDATA%\RozBill` (the staging app uses its own folder). Uninstalling the app does not delete it.
 - A backup is made every day and 30 are kept. Also choose a second folder: a backup on the same PC does not help when the disk breaks.
 - The data file is not encrypted. Use a Windows password on the PC.
 - There is no way to recover a forgotten owner PIN. Add a second owner, or keep the PIN somewhere safe.

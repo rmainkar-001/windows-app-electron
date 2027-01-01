@@ -7,6 +7,7 @@ Every change is a row in `stock_moves` with amount, value, kind, person and time
 | Bill | Dishes lower their ingredients. Products lower themselves, by piece or weight |
 | Purchase received | Stock goes up, average cost is calculated again |
 | Cancelled bill | Goods return at the cost they left with. Damaged goods are written off |
+| Return | Good items go back to stock at the cost they left with. Damaged ones go back and are written off as wastage. Cooked food never goes back, and its cost stays |
 | Count | The difference is saved as its own move |
 
 - Stock can go below zero, so billing never stops. The app marks these products **Count it**.

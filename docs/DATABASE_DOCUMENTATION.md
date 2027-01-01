@@ -10,6 +10,8 @@ SQLite, one file on the main PC. The exact layout is `src/core/schema.ts`.
 | Stock | `ingredients` (every stock record, also shop products), `stock_moves` |
 | Buying | `suppliers`, `rates`, `purchases`, `purchase_lines` |
 | Selling | `orders`, `order_lines`, `order_taxes`, `payments` |
+| Goods and money back | `returns`, `return_lines`, `refunds` |
+| Cash drawers | `cash_sessions`, `cash_moves` |
 | Money out, reports, history | `expenses`, `daily_reports`, `audit` |
 
 ## Migration 2 (new)
@@ -24,6 +26,14 @@ It only adds. No old column, table or value changes.
 | `orders` | `workflow`. Old orders become `restaurant` |
 
 Before the change the app saves `before-upgrade-v1.db` next to the data. If an update is rolled back, the old version continues with that copy.
+
+## Migration 3 (new)
+
+It only adds: `returns`, `return_lines`, `refunds`, `cash_sessions`, `cash_moves`, and the column `payments.session_id`. Bills and payments that exist stay as they are.
+
+- A return never changes its bill. `return_lines` points to the line that was sold.
+- Rows in `refunds` are only added. A cancelled bill now keeps its payment and gets a refund row. Before, the payment row was deleted.
+- One open drawer per person is enforced by a unique index.
 
 ## Rules
 

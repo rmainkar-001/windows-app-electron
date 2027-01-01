@@ -2,6 +2,7 @@ import { CHANNELS, type Channel, isPlatform, type PayMethod, type Unit } from '.
 import { allowed, audit, type Ctx, needs, read, write } from '../method';
 import { computeBill, financialYear, type TaxRate } from '../tax';
 import { AppError, bool, day, id, int, list, none, obj, oneOf, opt, str } from '../validate';
+import { giveBack, myDrawer } from './cash';
 import { moveStock } from './stock';
 
 export interface OrderRow {
@@ -11,13 +12,14 @@ export interface OrderRow {
   subtotal: number; discount: number; taxable: number; cgst: number; sgst: number; round_off: number; total: number;
   food_cost: number; commission: number; opened_at: number; billed_at: number | null; paid_at: number | null; void_reason: string; workflow: 'restaurant' | 'shop';
 }
-export interface OrderLine { id: number; item_id: number; name: string; price: number; gst_bp: number; qty: number; note: string; sent_qty: number; food: string; weight: number | null; rate: number | null; hsn: string; unit: Unit | null }
+export interface OrderLine { id: number; item_id: number; name: string; price: number; gst_bp: number; qty: number; note: string; sent_qty: number; food: string; weight: number | null; rate: number | null; hsn: string; unit: Unit | null; returned: number }
 export interface OrderView extends OrderRow {
   table_name: string | null; staff: string | null; lines: OrderLine[]; rates: TaxRate[]; payments: { method: PayMethod; amount: number }[];
+  returns: { id: number; no: string; day: string; total: number; reason: string }[]; refunds: { method: PayMethod; amount: number }[];
 }
 
 const linesOf = (c: Ctx, orderId: number) => c.db.all<OrderLine>(
-  'SELECT l.id, l.item_id, l.name, l.price, l.gst_bp, l.qty, l.note, l.sent_qty, i.food, l.weight, l.rate, l.hsn, g.unit FROM order_lines l JOIN items i ON i.id = l.item_id LEFT JOIN ingredients g ON g.id = i.stock_id WHERE l.order_id = ? ORDER BY l.id', orderId);
+  'SELECT l.id, l.item_id, l.name, l.price, l.gst_bp, l.qty, l.note, l.sent_qty, i.food, l.weight, l.rate, l.hsn, g.unit, (SELECT COALESCE(SUM(x.qty), 0) FROM return_lines x WHERE x.order_line_id = l.id) AS returned FROM order_lines l JOIN items i ON i.id = l.item_id LEFT JOIN ingredients g ON g.id = i.stock_id WHERE l.order_id = ? ORDER BY l.id', orderId);
 const row = (c: Ctx, orderId: number): OrderRow => {
   const o = c.db.get<OrderRow>('SELECT * FROM orders WHERE id = ?', orderId);
   if (!o) throw new AppError('NOT_FOUND', 'This order no longer exists.');
@@ -57,10 +59,13 @@ export function viewOrder(c: Ctx, orderId: number): OrderView {
   const payments = c.db.all<{ method: PayMethod; amount: number }>('SELECT method, amount FROM payments WHERE order_id = ? ORDER BY id', orderId);
   if (o.status === 'open') {
     const t = totals(c, o, lines);
-    return { ...o, subtotal: t.subtotal, discount: t.discount, taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, round_off: t.roundOff, total: t.total, tax_mode: taxMode(c, o), lines, rates: t.rates, payments };
+    return { ...o, subtotal: t.subtotal, discount: t.discount, taxable: t.taxable, cgst: t.cgst, sgst: t.sgst, round_off: t.roundOff, total: t.total, tax_mode: taxMode(c, o), lines, rates: t.rates, payments, returns: [], refunds: [] };
   }
   const rates = c.db.all<TaxRate>('SELECT gst_bp AS gstBp, taxable, cgst, sgst FROM order_taxes WHERE order_id = ? ORDER BY gst_bp', orderId);
-  return { ...o, lines, rates, payments };
+  return {
+    ...o, lines, rates, payments, returns: c.db.all('SELECT id, no, day, total, reason FROM returns WHERE order_id = ? ORDER BY id', orderId),
+    refunds: c.db.all('SELECT method, amount FROM refunds WHERE order_id = ? ORDER BY id', orderId),
+  };
 }
 
 function takePayment(c: Ctx, o: { id: number; channel: Channel; total: number }, payments: { method: PayMethod; amount: number }[]): void {
@@ -68,7 +73,7 @@ function takePayment(c: Ctx, o: { id: number; channel: Channel; total: number },
   if (sum !== o.total) throw new AppError('INPUT', 'The payment does not match the bill total.');
   if (payments.some((p) => (p.method === 'platform') !== isPlatform(o.channel))) throw new AppError('INPUT', 'This way of paying does not fit this type of order.');
   for (const p of payments) {
-    if (p.amount > 0) c.db.run('INSERT INTO payments (order_id, method, amount, at, day, staff_id) VALUES (?,?,?,?,?,?)', o.id, p.method, p.amount, c.now.getTime(), c.day, c.user.id);
+    if (p.amount > 0) c.db.run('INSERT INTO payments (order_id, method, amount, at, day, staff_id, session_id) VALUES (?,?,?,?,?,?,?)', o.id, p.method, p.amount, c.now.getTime(), c.day, c.user.id, p.method === 'cash' ? myDrawer(c) : null);
   }
   c.db.run("UPDATE orders SET status = 'paid', paid_at = ? WHERE id = ?", c.now.getTime(), o.id);
 }
@@ -198,12 +203,14 @@ export const orders = {
     const o = row(c, p.orderId);
     if (o.status !== 'billed' && o.status !== 'paid') throw new AppError('CONFLICT', 'Only a finished bill can be cancelled.');
     if (o.day !== c.day && c.user.role !== 'owner') throw new AppError('FORBIDDEN', 'Only the owner can cancel a bill from an earlier day.');
+    if (c.db.get('SELECT 1 FROM returns WHERE order_id = ?', o.id)) throw new AppError('CONFLICT', 'Part of this bill was returned already. Return the rest instead of cancelling it.');
     for (const m of c.db.all<{ ingredient_id: number; qty: number; value: number }>("SELECT ingredient_id, qty, value FROM stock_moves WHERE order_id = ? AND kind = 'sale'", o.id)) {
       const unitCost = m.qty ? m.value / m.qty : 0;
       moveStock(c, m.ingredient_id, -m.qty, 'return', { orderId: o.id, unitCost, reason: 'Bill cancelled' });
       if (p.foodWasMade) moveStock(c, m.ingredient_id, m.qty, 'waste', { orderId: o.id, unitCost, reason: `Cancelled bill ${o.bill_no}` });
     }
-    c.db.run('DELETE FROM payments WHERE order_id = ?', o.id);
+    // The payment stays on record, and what was given back is recorded beside it.
+    for (const p2 of c.db.all<{ method: PayMethod; amount: number }>('SELECT method, amount FROM payments WHERE order_id = ?', o.id)) giveBack(c, { orderId: o.id, returnId: null, ...p2 });
     c.db.run("UPDATE orders SET status = 'void', void_reason = ? WHERE id = ?", p.reason, o.id);
     audit(c, 'bill cancelled', `${o.bill_no}, total ${(o.total / 100).toFixed(2)}: ${p.reason}`);
   }),
@@ -213,9 +220,9 @@ export const orders = {
     const args = [p.from, p.to, p.channel, p.status, p.search];
     return {
       total: c.db.value(`SELECT COUNT(*) FROM orders o WHERE ${where}`, ...args),
-      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null; workflow: 'restaurant' | 'shop' }>(`
+      rows: c.db.all<{ id: number; bill_no: string; day: string; billed_at: number; channel: Channel; status: 'billed' | 'paid' | 'void'; table_name: string | null; customer_name: string; total: number; methods: string | null; workflow: 'restaurant' | 'shop'; returned: number }>(`
         SELECT o.id, o.bill_no, o.day, o.billed_at, o.channel, o.status, t.name AS table_name, o.customer_name, o.total, o.workflow,
-          (SELECT group_concat(method) FROM payments WHERE order_id = o.id) AS methods
+          (SELECT group_concat(method) FROM payments WHERE order_id = o.id) AS methods, (SELECT COALESCE(SUM(total), 0) FROM returns WHERE order_id = o.id) AS returned
         FROM orders o LEFT JOIN tables t ON t.id = o.table_id WHERE ${where} ORDER BY o.billed_at DESC, o.id DESC LIMIT 100 OFFSET ?6`, ...args, p.offset),
     };
   }),

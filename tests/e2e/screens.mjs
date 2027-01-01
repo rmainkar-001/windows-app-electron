@@ -181,6 +181,17 @@ try {
   await app.click('Bills'); await app.text('Counter sale'); await app.shot('53-shop-bills');
   await app.js(`document.querySelector('.row-link').click()`); await app.click('Cancel bill'); await app.fill('Reason', 'test return'); await app.click('Cancel bill'); await app.text('Cancelled: test return'); await app.click('Close');
   await app.click('Products'); await app.text('9 pcs'); await app.text('50 kg'); check(true, 'a cancelled bill puts the goods back');
+  await app.click('Cash'); await app.fill('Cash in the drawer now', '1000'); await app.click('Open drawer'); await app.text('Should be there now');
+  await app.click('Billing'); await app.until('scan box', `document.activeElement?.type === 'search'`); await app.type('2*8901234567894'); await app.text('₹236.00'); await app.key('F9'); await app.text('Last bill');
+  await app.click('Bills'); await app.text('₹236.00'); await app.js(`document.querySelector('.row-link').click()`); await app.click('Return items');
+  await app.js(`document.querySelector('[aria-label="One more Kitchen Towel"]').click()`); await app.text('Give back ₹118.00'); await app.fill('Reason', 'wrong colour'); await app.shot('54-return'); await app.click('Give back ₹118.00');
+  await app.text('CN2627/00001'); await app.shot('55-returned-bill'); await app.click('Close'); await app.text('Part returned'); check(true, 'one of two towels comes back: ₹118');
+  await app.click('Products'); await app.text('8 pcs'); check(true, 'the returned towel is in stock again');
+  await app.click('Cash'); await app.text('₹1,118.00'); check(true, 'the drawer expects 1000 + 236 - 118');
+  await app.click('Take cash out'); await app.fill('Amount in', '18'); await app.fill('What for', 'Tea'); await app.click('Save'); await app.text('₹1,100.00');
+  await app.click('Count and close'); await app.fill('Cash you counted', '1090'); await app.click('Close drawer'); await app.text('₹10.00 missing'); await app.shot('56-drawer-closed'); await app.click('Close'); check(true, 'a missing ₹10 is shown');
+  await app.text('Counted'); await app.shot('57-cash');
+  await app.click('Reports'); await app.text('Returns'); await app.click('GST'); await app.until('range', `!!document.querySelector('.screen .filters')`); await app.js(`[...document.querySelectorAll('.screen .filters button')].find((b) => b.innerText === 'Today').click()`); await app.text('GST on returns'); check(true, 'the GST report shows the credit note'); await app.shot('58-gst');
   check(!app.problems.length, `no errors in the page ${app.problems.join('\n')}`);
   await app.close();
 

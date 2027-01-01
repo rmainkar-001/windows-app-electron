@@ -38,7 +38,7 @@ export function createDueReports(c: Ctx): string[] {
   const last = closed ? c.day : addDays(c.day, -1);
   const made: string[] = [];
   for (let d = first > addDays(last, -30) ? first : addDays(last, -30); d <= last; d = addDays(d, 1)) {
-    if (c.db.get('SELECT 1 FROM daily_reports WHERE day = ?', d) || !c.db.get("SELECT 1 FROM orders WHERE day = ? AND status IN ('billed','paid')", d)) continue;
+    if (c.db.get('SELECT 1 FROM daily_reports WHERE day = ?', d) || !c.db.get("SELECT 1 FROM orders WHERE day = ? AND status IN ('billed','paid') UNION ALL SELECT 1 FROM returns WHERE day = ?", d, d)) continue;
     c.db.run('INSERT INTO daily_reports (day, data, created_at) VALUES (?,?,?)', d, JSON.stringify(buildDaily(c, d)), c.now.getTime());
     made.push(d);
   }
@@ -62,7 +62,7 @@ export const reports = {
       expectedToday: manager && o.historyDays >= 7 ? Math.round(o.sales.values[0]!) : null, expectedTomorrow: manager && o.historyDays >= 7 ? Math.round(o.sales.values[1]!) : null,
       openOrders: c.db.value("SELECT COUNT(*) FROM orders WHERE status = 'open'"),
       week: manager ? summarise(c, addDays(c.day, -13), c.day).byDay : [],
-      topDishes: s.byItem.sort((a, b) => b.qty - a.qty).slice(0, 5).map((i) => ({ name: i.name, qty: i.qty })),
+      topDishes: s.byItem.filter((i) => i.qty > 0).sort((a, b) => b.qty - a.qty).slice(0, 5).map((i) => ({ name: i.name, qty: i.qty })),
       lowStock: rows.filter((r) => r.state !== 'ok').map((r) => ({ id: r.id, name: r.name, stock: r.stock, unit: r.unit, state: r.state })),
       waste: { count: risks.length, value: risks.reduce((a, r) => a + r.value, 0) },
       purchasesToSend: manager ? c.db.value("SELECT COUNT(*) FROM purchases WHERE status = 'draft'") : 0,

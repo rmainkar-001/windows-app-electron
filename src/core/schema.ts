@@ -110,4 +110,37 @@ ALTER TABLE order_lines ADD COLUMN weight REAL CHECK (weight IS NULL OR weight >
 ALTER TABLE order_lines ADD COLUMN rate INTEGER;
 ALTER TABLE order_lines ADD COLUMN hsn TEXT NOT NULL DEFAULT '';
 ALTER TABLE orders ADD COLUMN workflow TEXT NOT NULL DEFAULT 'restaurant' CHECK (workflow IN ('restaurant','shop'));
+`, `
+-- 3: returns, refunds and cash drawers. Bills and payments that exist are not changed.
+CREATE TABLE cash_sessions (
+  id INTEGER PRIMARY KEY, staff_id INTEGER NOT NULL REFERENCES staff(id), day TEXT NOT NULL, opened_at INTEGER NOT NULL, opening INTEGER NOT NULL CHECK (opening >= 0),
+  closed_at INTEGER, closed_by INTEGER REFERENCES staff(id), expected INTEGER, counted INTEGER, note TEXT NOT NULL DEFAULT '') STRICT;
+CREATE UNIQUE INDEX cash_open ON cash_sessions(staff_id) WHERE closed_at IS NULL;
+CREATE INDEX cash_day ON cash_sessions(day);
+CREATE TABLE cash_moves (
+  id INTEGER PRIMARY KEY, session_id INTEGER NOT NULL REFERENCES cash_sessions(id), kind TEXT NOT NULL CHECK (kind IN ('in','out')),
+  amount INTEGER NOT NULL CHECK (amount > 0), reason TEXT NOT NULL, at INTEGER NOT NULL, staff_id INTEGER REFERENCES staff(id)) STRICT;
+CREATE INDEX cash_moves_session ON cash_moves(session_id);
+ALTER TABLE payments ADD COLUMN session_id INTEGER REFERENCES cash_sessions(id);
+CREATE INDEX payments_session ON payments(session_id) WHERE session_id IS NOT NULL;
+CREATE TABLE returns (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), series TEXT NOT NULL, fy TEXT NOT NULL, seq INTEGER NOT NULL, no TEXT NOT NULL UNIQUE,
+  day TEXT NOT NULL, at INTEGER NOT NULL, staff_id INTEGER REFERENCES staff(id), reason TEXT NOT NULL,
+  taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL, round_off INTEGER NOT NULL, total INTEGER NOT NULL CHECK (total >= 0), cost INTEGER NOT NULL,
+  UNIQUE (series, fy, seq)) STRICT;
+CREATE INDEX returns_order ON returns(order_id);
+CREATE INDEX returns_day ON returns(day);
+CREATE TABLE return_lines (
+  id INTEGER PRIMARY KEY, return_id INTEGER NOT NULL REFERENCES returns(id), order_line_id INTEGER NOT NULL REFERENCES order_lines(id), item_id INTEGER NOT NULL REFERENCES items(id),
+  qty INTEGER NOT NULL CHECK (qty > 0), units REAL NOT NULL, gst_bp INTEGER NOT NULL, taxable INTEGER NOT NULL, cgst INTEGER NOT NULL, sgst INTEGER NOT NULL,
+  cost INTEGER NOT NULL, damaged INTEGER NOT NULL DEFAULT 0) STRICT;
+CREATE INDEX return_lines_return ON return_lines(return_id);
+CREATE INDEX return_lines_line ON return_lines(order_line_id);
+-- Money given back, for a return or a cancelled bill. Rows are only added.
+CREATE TABLE refunds (
+  id INTEGER PRIMARY KEY, order_id INTEGER NOT NULL REFERENCES orders(id), return_id INTEGER REFERENCES returns(id), method TEXT NOT NULL,
+  amount INTEGER NOT NULL CHECK (amount > 0), at INTEGER NOT NULL, day TEXT NOT NULL, staff_id INTEGER REFERENCES staff(id), session_id INTEGER REFERENCES cash_sessions(id)) STRICT;
+CREATE INDEX refunds_order ON refunds(order_id);
+CREATE INDEX refunds_day ON refunds(day);
+CREATE INDEX refunds_session ON refunds(session_id) WHERE session_id IS NOT NULL;
 `];

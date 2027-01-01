@@ -1,9 +1,9 @@
 {
-  "name": "my-windows-app",
-  "productName": "MyWindowsApp",
+  "name": "rozbill",
+  "productName": "RozBill",
   "version": "1.0.0",
-  "description": "Self-updating Windows desktop application",
-  "author": "MyWindowsApp Team",
+  "description": "Billing, stock and profit for shops and restaurants",
+  "author": "RozBill Team",
   "license": "UNLICENSED",
   "private": true,
   "main": "dist/main/index.js",

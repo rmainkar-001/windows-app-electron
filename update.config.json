@@ -1,5 +1,5 @@
 {
-  "appName": "MyWindowsApp",
+  "appName": "RozBill",
   "manifestUrl": "https://github.com/rmainkar-001/windows-app-electron/releases/download/channel-{channel}/update-manifest.json",
   "publisherName": "",
   "publicKeys": {

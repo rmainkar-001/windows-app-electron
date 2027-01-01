@@ -1,11 +1,12 @@
-# MyWindowsApp
+# RozBill
 
 A billing and management app for restaurants and shops on Windows 10 and 11, made with Electron, React and SQLite. It works offline, updates itself from GitHub Releases, and restores the previous version when an update does not work.
 
 - [Using the restaurant app](docs/RESTAURANT.md)
-- [Using shop billing](docs/POS_WORKFLOW.md) and [business types](docs/BUSINESS_MODULES.md)
-- [What is done and what comes next](docs/PRODUCTION_ROADMAP.md), [audit](docs/PROJECT_AUDIT.md), [test report](docs/TESTING_REPORT.md)
-- [One app for many businesses](docs/UNIVERSAL_ARCHITECTURE.md): [database](docs/DATABASE_DOCUMENTATION.md), [stock](docs/INVENTORY_ARCHITECTURE.md), [payments](docs/PAYMENT_ARCHITECTURE.md), [security](docs/SECURITY_REVIEW.md)
+- [User guide](docs/USER_GUIDE.md)
+- [Using shop billing](docs/POS_WORKFLOW.md) and [business types](docs/INDUSTRY_MODULES.md)
+- [What is done and what comes next](docs/PRODUCTION_ROADMAP.md), [audit](docs/UNIVERSAL_POS_PROJECT_AUDIT.md), [test report](docs/TESTING_REPORT.md)
+- [One app for many businesses](docs/UNIVERSAL_ARCHITECTURE.md): [database](docs/DATABASE_DOCUMENTATION.md), [stock](docs/INVENTORY_ARCHITECTURE.md), [payments](docs/PAYMENT_ARCHITECTURE.md), [security](docs/SECURITY_REVIEW.md), [analysis and AI](docs/AI_ARCHITECTURE.md)
 - [Installing and releasing](docs/DEPLOYMENT_GUIDE.md), [changelog](docs/CHANGELOG.md)
 - [How it works and why it is built this way](docs/ARCHITECTURE.md)
 - [Going live: keys, signing, costs, SmartScreen](docs/RELEASING.md)
@@ -20,10 +21,10 @@ npm start           # run from source (updates are off in this mode)
 npm test            # unit tests
 npm run test:screens # clicks through every screen of the app
 npm run test:e2e    # builds, installs, updates and rolls back real copies of the app (several minutes)
-npm run dist        # creates release\my-windows-app-1.0.0-setup.exe
+npm run dist        # creates release\rozbill-1.0.0-setup.exe
 ```
 
-`test:e2e` uses the development channel, so it does not touch an installed stable app. It replaces an installed "MyWindowsApp Dev".
+`test:e2e` uses the development channel, so it does not touch an installed stable app. It replaces an installed "RozBill Dev".
 
 ## Publish the first release
 

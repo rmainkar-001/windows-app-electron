@@ -4,9 +4,9 @@
 
 | Push | Channel | Installed as | Version |
 | --- | --- | --- | --- |
-| `develop` | development | MyWindowsApp Dev | `1.2.0-dev.41` |
-| `main` | staging | MyWindowsApp Staging | `1.2.0-staging.42` |
-| tag `v1.2.0` | stable | MyWindowsApp | `1.2.0` |
+| `develop` | development | RozBill Dev | `1.2.0-dev.41` |
+| `main` | staging | RozBill Staging | `1.2.0-staging.42` |
+| tag `v1.2.0` | stable | RozBill | `1.2.0` |
 
 They install side by side. After a stable release, raise the version in `package.json` on the branches.
 

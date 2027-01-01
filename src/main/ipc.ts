@@ -9,7 +9,8 @@ import { AppError, bool, day, id, obj, str } from '../core/validate';
 import type { DeviceInfo } from '../shared/types';
 import type { Logger } from '../updater/logger';
 import { isShopOnly, shopWords } from '../shared/business';
-import { billHtml, dailyHtml, kitchenHtml } from './documents';
+import type { ReturnView } from '../core/modules/returns';
+import { billHtml, returnHtml, dailyHtml, kitchenHtml } from './documents';
 import type { Host } from './host';
 import { printSlip, toPdf } from './printing';
 
@@ -60,6 +61,10 @@ export function registerApp({ host, handle, window, log, quiet }: Deps): () => v
   act('print:bill', async (v) => {
     const order = await get<OrderView>('orders.get', { orderId: id(v, 'order') });
     await printSlip(billHtml(order, await get<Settings>('settings.get', {}), host.saved.paper), host.saved.paper, host.saved.receiptPrinter);
+  }, noPrinter);
+  act('print:return', async (v) => {
+    const r = await get<ReturnView>('returns.get', { returnId: id(v, 'return') });
+    await printSlip(returnHtml(r, await get<Settings>('settings.get', {}), host.saved.paper), host.saved.paper, host.saved.receiptPrinter);
   }, noPrinter);
   act('print:kitchen', async (v) => {
     const t = v as ResultOf<'orders.sendToKitchen'>;
