@@ -3,6 +3,7 @@
   "manifestUrl": "https://github.com/OWNER/REPO/releases/download/channel-{channel}/update-manifest.json",
   "publisherName": "",
   "publicKeys": {
-    "8d5740d58d85bfdc": "MCowBQYDK2VwAyEA2bf+vq/gRzLiQNiX7Il+Yaoi7G9ZaA+lwoLUZsdFmig="
+    "8d5740d58d85bfdc": "MCowBQYDK2VwAyEA2bf+vq/gRzLiQNiX7Il+Yaoi7G9ZaA+lwoLUZsdFmig=",
+    "6dfbe02d8809671f": "MCowBQYDK2VwAyEAh4t/4sUnvrUb4PXrxvD2hhdcbcrEnlLt520xcLR+IXk="
   }
 }
